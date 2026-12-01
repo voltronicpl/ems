@@ -1,5 +1,9 @@
 # Zmiany EMS
 
+## 0.6.70
+- **Przerwy PGE – lista miejscowości**: tylko te, które faktycznie graniczą z Rozalinem (obręby ewidencyjne): **Rozalin, Młochów, Kostowiec, Urzut, Siestrzeń** (gmina Żabia Wola, powiat grodziski). Z listy wypadły Stara Wieś, Krakowiany, Wola Krakowiańska, Parole, Rusiec.
+- Nieruszana lista 9 wsi z v0.6.69 zostanie przy starcie podmieniona na nową; lista zmieniona ręcznie w Ustawieniach zostaje bez zmian.
+
 ## 0.6.69
 - **Planowane wyłączenia prądu z PGE**: EMS co ok. 15 min pobiera z PGE Dystrybucja planowane wyłączenia i awarie dla Rozalina i wsi stycznych (Młochów, Kostowiec, Urzut, Stara Wieś, Krakowiany, Wola Krakowiańska, Parole, Rusiec). Lista miejscowości, powiat i usługa powiadomień: Ustawienia → „⚠ Przerwy PGE” (miejscowość z innego powiatu wpisz jako „Siestrzeń (grodziski)”).
 - **Pasek na karcie i w Przeglądzie** (na samej górze, nad domem): „Jutro 11:00–15:00 planowane wyłączenie prądu w okolicy: Rozalin, ul. …”. Pojawia się 48 h przed przerwą, znika po jej końcu. Trwająca awaria wg PGE też jest pokazana.

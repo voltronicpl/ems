@@ -1,4 +1,4 @@
-"""v0.6.69: planowane wylaczenia i awarie PGE Dystrybucja dla wybranych miejscowosci (domyslnie Rozalin + wsie styczne).
+"""v0.6.69: planowane wylaczenia i awarie PGE Dystrybucja dla wybranych miejscowosci (domyslnie Rozalin + wsie graniczace).
 
 Zrodlo: publiczne API, z ktorego czyta strona pgedystrybucja.pl/wylaczenia:
   - falcon.gkpge.pl/public/teryt-city?cityName=...   -> symbol TERYT miejscowosci (citySym), raz, potem z pamieci,
@@ -23,7 +23,9 @@ WAW = ZoneInfo("Europe/Warsaw")
 API = "https://power-outage.gkpge.pl/api/power-outage"
 FALCON = "https://falcon.gkpge.pl/public"
 HEADERS = {"Accept": "application/json, text/plain, */*", "User-Agent": "HomeAssistant-EMS (+https://github.com/voltronicpl/ems)"}
-DEFAULT_WSIE = ["Rozalin", "Młochów", "Kostowiec", "Urzut", "Stara Wieś", "Krakowiany", "Wola Krakowiańska", "Parole", "Rusiec"]
+# v0.6.70: tylko obreby graniczace z Rozalinem (ewidencja gruntow): Mlochow, Kostowiec, Urzut + Siestrzen (gm. Zabia Wola, pow. grodziski)
+DEFAULT_WSIE = ["Rozalin", "Młochów", "Kostowiec", "Urzut", "Siestrzeń (grodziski)"]
+OLD_WSIE = ["Rozalin", "Młochów", "Kostowiec", "Urzut", "Stara Wieś", "Krakowiany", "Wola Krakowiańska", "Parole", "Rusiec"]   # domyslna z v0.6.69
 DEFAULT_POWIAT = "pruszkowski"
 REFRESH = timedelta(minutes=14)        # odswiezanie razem z przeliczaniem planu (co 15 min)
 AFTER = timedelta(hours=1)             # magazyn trzymany do godziny po planowanym koncu przerwy
@@ -142,6 +144,11 @@ class Outages:
         self.notify_svc = d.get("notify", "")
         self.sym = d.get("sym", {})
         self.sent = d.get("sent", [])
+        if self.wsie == OLD_WSIE:              # nieruszana lista z v0.6.69 -> nowa domyslna (wlasna lista uzytkownika zostaje)
+            self.wsie = list(DEFAULT_WSIE)
+            self.sym = {k: v for k, v in self.sym.items() if k in self.wsie}
+            LOG.info("Przerwy PGE: lista miejscowosci zmieniona na graniczace z Rozalinem: %s", ", ".join(self.wsie))
+            self._save()
 
     def _save(self) -> None:
         self.store.async_delay_save(lambda: {"wsie": self.wsie, "powiat": self.powiat, "notify": self.notify_svc, "sym": self.sym, "sent": self.sent[-200:]}, 2)

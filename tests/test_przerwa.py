@@ -77,4 +77,5 @@ cands = [{"cityName": "Rusiec", "countyName": "bełchatowski", "citySym": "05400
 assert outages.pick_city(cands, "rusiec", "pruszkowski") == "0005900"
 assert outages.pick_city(cands, "Rusiec", "warszawski") is None
 assert outages.split_w("Siestrzeń (grodziski)", "pruszkowski") == ("Siestrzeń", "grodziski") and outages.split_w("Urzut", "pruszkowski") == ("Urzut", "pruszkowski")
+assert outages.DEFAULT_WSIE == ["Rozalin", "Młochów", "Kostowiec", "Urzut", "Siestrzeń (grodziski)"]
 print("OK przerwa PGE: magazyn >= 80 % od 06:00 do 16:00, parsowanie API")
