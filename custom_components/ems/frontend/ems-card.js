@@ -3,6 +3,7 @@
 // Konfiguracja:  type: custom:ems-card   [device: ecobss]   [navigate: /ems]
 import { icR } from "./icons.js";
 import { flowSvg, lines, FLOW_CSS } from "./flow.js";
+import { outageBar, OUT_CSS } from "./outage.js";
 
 const BG = new URL("./card.jpg", import.meta.url).href;
 // miejsca kafelkow narysowanych w obrazku (% kadru 1496x720)
@@ -35,7 +36,7 @@ ha-card{overflow:hidden;background:#05080e;border-radius:var(--ha-card-border-ra
 .bat i{flex:1;border-radius:.5cqw;background:#1b2a36}.bat i.on{background:currentColor;box-shadow:0 0 1.2cqw currentColor}
 .pge{display:flex;justify-content:space-around;gap:8px;padding:8px 12px 10px;font-family:var(--paper-font-body1_-_font-family,Roboto,system-ui,sans-serif);color:#cbd5e1;font-size:13px;border-top:1px solid #1d3347;background:#081420}
 .pge b{display:block;color:#fff;font-size:16px;font-variant-numeric:tabular-nums}.pge .rd{color:#ff5d6c}.pge .gr{color:#3ee07a}
-${FLOW_CSS}`;
+${FLOW_CSS}${OUT_CSS}`;
 
 class EmsCard extends HTMLElement {
   setConfig(c) { this._c = { device: "ecobss", navigate: "/ems", ...(c || {}) }; this._root || this._init(); this._draw(); }
@@ -43,7 +44,7 @@ class EmsCard extends HTMLElement {
   static getStubConfig() { return { device: "ecobss", navigate: "/ems" }; }
   _init() {
     this._root = this.attachShadow({ mode: "open" });
-    this._root.innerHTML = `<style>${CSS}</style><ha-card><div class="c"><img src="${BG}" alt="EMS"><div id="f"></div><div id="t"></div></div><div id="pge"></div></ha-card>`;
+    this._root.innerHTML = `<style>${CSS}</style><ha-card><div id="out"></div><div class="c"><img src="${BG}" alt="EMS"><div id="f"></div><div id="t"></div></div><div id="pge"></div></ha-card>`;
     this._root.querySelector("ha-card").onclick = () => { history.pushState(null, "", this._c.navigate); window.dispatchEvent(new CustomEvent("location-changed")); };
   }
   set hass(h) { const first = !this._h; this._h = h; const n = Date.now(); if (first || !this._t || n - this._t > 2000) { this._t = n; if (!this._root && this._c) this._init(); this._draw(); } }
@@ -51,6 +52,7 @@ class EmsCard extends HTMLElement {
   _draw() {
     const h = this._h; if (!h || !this._root) return;
     const e = k => `sensor.${this._c.device}_${k}`, v = k => num(h, e(k));
+    this._root.getElementById("out").innerHTML = outageBar(h);       // v0.6.69: planowane wyłączenie prądu w okolicy (PGE)
     const pv = v("pv_moc_suma") ?? 0, bp = v("bateria_moc") ?? 0, grid = v("siec_moc_suma") ?? 0, dom = v("obciazenie_moc_suma");
     const soc = v("bateria_soc"), chg = bp < -20, dis = bp > 20;
     const box = (k, html, cls = "") => { const [l, t, w, hh] = POS[k]; return `<div class="t ${cls}" style="left:${l}%;top:${t}%;width:${w}%;height:${hh}%">${html}</div>`; };

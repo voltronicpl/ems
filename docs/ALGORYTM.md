@@ -55,6 +55,14 @@ Panel (Zapisz, przełączniki, listy) → EMS zapisuje po kolei → czeka na pe�
 
 `/config/ems_logs/ems-RRRR-MM-DD.log` (14 dni), bufor 1000 linii na żywo. API: `GET /api/ems/logs?tail=`, `GET /api/ems/logs/download?day=`, `POST /api/ems/log`. Znaczniki: `[ceny] [pogoda] [pv] [zuzycie] [plan] [wykonanie] [reczne] [wstecz] [parametry] [panel] [zapis] [silnik] [start]`.
 
+## Planowane przerwy PGE (`outages.py`, v0.6.69)
+
+- `falcon.gkpge.pl/public/teryt-city?cityName=` → symbol TERYT miejscowości (filtr po powiecie, zapamiętany w Store `ems_przerwy_<entry>`), `power-outage.gkpge.pl/api/power-outage?type=teryt&citySym=` → wpisy (type 2 = planowane, 1 = awaria; czas lokalny). Wpisy per ulica sklejane w jeden na (typ, od, do, miejscowość). Odświeżanie przy przeliczaniu planu, nie częściej niż co 14 min.
+- `planner.plan(..., outages=[(start, koniec)])`: przy `przerwa_trzymaj` = 1 zapas (`reserve`) = `przerwa_soc` od `hold_from(start)` (koniec ostatniej taniej strefy G12 przed przerwą; start w taniej strefie → od startu) do końca + 1 h. Slot ma `outage: true`. Punkt TOU autokonsumpcji bierze ten zapas jako SOC, więc falownik sam nie rozładuje niżej. Tania strefa w oknie: doładowanie do `przerwa_soc` pełną mocą.
+- Encje: `sensor.ems_przerwa_planowana` (timestamp; `lista`, `trzymanie`, `miejscowosci`, `pobrano`, `blad`), `binary_sensor.ems_awaria_pge`. API panelu: `GET/POST /api/ems/przerwy` (`wsie`, `powiat`, `notify`).
+- Front: `frontend/outage.js` (`outageBar`) – pasek w `ems-card.js` i `tabs/overview.js` (48 h przed przerwą), rubryka w `tabs/settings.js`.
+- Powiadomienia: 24 h przed i przy starcie, raz na przerwę (`sent` w Store) – `persistent_notification` + `notify.mobile_app_*` albo wskazana usługa.
+
 ## Encje integracji (stałe ID)
 
 | Encja | Co |

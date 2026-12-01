@@ -23,6 +23,7 @@ from .executor import Executor
 from .manual import ManualJob
 from .sources import Sources
 from .batcost import BatCost
+from .outages import Outages
 from .planner import as_dicts, plan
 
 LOG = get_logger("silnik")
@@ -58,6 +59,8 @@ class Engine:
         self.bat = BatCost(hass, entry_id)                 # koszt energii w baterii
         self.src = Sources(hass, entry_id)                 # stare encje z HA do nauki
         self.learn = Learn(hass, entry_id)                 # nauka: modele skladnikow, historia wspolczynnikow
+        self.out = Outages(hass, entry_id)                 # planowane wylaczenia i awarie PGE (v0.6.69)
+        self._out_n: datetime | None = None
         self._pump: dict = {}
         self._pres: dict = {}
         self._base_hist: dict = {}
@@ -118,6 +121,7 @@ class Engine:
         await self.src.load()
         await self.learn.load()
         await self.bat.load()
+        await self.out.load()
         self.push()
 
     def _price_now(self, kind: str) -> float | None:
@@ -228,6 +232,9 @@ class Engine:
             self._guard_check()
         except Exception as err:  # noqa: BLE001
             LOG.debug("straznik: %s", err)
+        if not self._out_n or now - self._out_n >= timedelta(seconds=60):      # powiadomienia o planowanej przerwie PGE
+            self._out_n = now
+            self.hass.async_create_task(self.out.notify())
         if self._busy:
             return
         if not self.last_plan or now - self.last_plan >= timedelta(minutes=self.p["plan_co_min"]):
@@ -280,6 +287,17 @@ class Engine:
         self.exec.last_points = None
         self.exec.force = True                              # przepisz WSZYSTKIE punkty TOU, nawet jesli HA pokazuje to samo
         self.hass.async_create_task(self._guard(self.replan("straznik: niezgodnosc z planem")))
+
+    async def _out_refresh(self) -> None:
+        """Wylaczenia PGE pobierane w tle (co ~15 min); nowe okno przerwy -> od razu nowy plan."""
+        try:
+            before = self.out.windows()
+            await self.out.refresh()
+            self.push()
+            if self.out.windows() != before and not self._busy:
+                await self._guard(self.replan("nowa lista przerw PGE"))
+        except Exception as err:  # noqa: BLE001
+            LOG.warning("PGE wylaczenia: blad (%s)", err)
 
     async def _guard(self, coro) -> None:
         self._busy = True
@@ -421,13 +439,14 @@ class Engine:
                 ldk = {k: v + dv.get(k, 0.0) for k, v in ldk.items()}
                 LOG.info("%s w prognozie: %.2f kWh w horyzoncie", n, sum(dv.values()))
 
+            self.hass.async_create_task(self._out_refresh())           # planowane wylaczenia PGE w tle (nie blokuje planu)
             soc = self.r("bateria_soc", 50.0)
             ch_w, sell_w = self.limits()
             LOG.info("SOC %.0f%%, max ladowanie %.0f W, max sprzedaz %.0f W, ceny do %s",
                      soc, ch_w, sell_w, last.astimezone(WAW).strftime("%d.%m %H:%M"))
             bc = self.bat.avg()
             res, summ = plan(slots, pr_all, pvk, ldk, self._weather, soc, {**self.p, "koszt_baterii_zl": bc},
-                             self.p["pojemnosc_wh"] / 1000, ch_w, sell_w)
+                             self.p["pojemnosc_wh"] / 1000, ch_w, sell_w, self.out.windows(now))
             self.plan = as_dicts(res)
             if self._prices_est:                                   # plan wstepny: sloty na szacowanej RCE
                 for d in self.plan:

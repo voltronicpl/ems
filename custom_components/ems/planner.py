@@ -20,6 +20,9 @@ Zasady (spec 7 / 7a):
 6. RCE ponizej progu "za bezcen" -> blokada eksportu.
 7. Straty baterii: do baterii trafia energia x sprawnosc_ladowania, z baterii ubywa energia / sprawnosc_rozladowania
    (ladowanie z sieci, nadwyzka PV, dom, sprzedaz). Limit mocy ladowania liczony po stronie baterii.
+8. Planowana przerwa PGE (v0.6.69, `przerwa_trzymaj` = 1): od konca ostatniej taniej strefy przed przerwa do godziny po jej
+   planowanym koncu magazyn nie schodzi ponizej `przerwa_soc` (dom ponad to z sieci, bez sprzedazy ponizej). W taniej strefie
+   w tym oknie doladowuje do `przerwa_soc` pelna moca. W drogiej strefie nie dokupuje – trzyma to, co ma.
 """
 from __future__ import annotations
 
@@ -52,6 +55,7 @@ class Slot:
     exp: float = 0.0     # oddanie do sieci w slocie [kWh]
     why: str = ""        # powod decyzji (dla panelu)
     tgt: float | None = None   # cel SOC punktu ladowania (noc: 60 / 80 / 98) – osobne punkty TOU
+    outage: bool = False       # okno planowanej przerwy PGE (magazyn trzymany na przerwa_soc)
 
 
 def _sez(day) -> str:
@@ -129,8 +133,19 @@ def _sell_blocks(sell: list, why: list, price: list, a: int, b: int, mn: int) ->
             why[i] = seed + f" (blok sprzedazy {hi - lo} x 15 min)"
 
 
+def hold_from(start: datetime) -> datetime:
+    """Poczatek trzymania magazynu przed przerwa: koniec ostatniej taniej strefy G12 przed jej startem
+    (przerwa zaczyna sie w taniej strefie -> od startu przerwy)."""
+    t = start.replace(minute=start.minute // 15 * 15, second=0, microsecond=0)
+    for _ in range(96):
+        if is_cheap(t - timedelta(minutes=15)):
+            break
+        t -= timedelta(minutes=15)
+    return t
+
+
 def plan(slots: list[datetime], prices: dict, pv: dict, load: dict, weather: dict, soc_now: float,
-         p: dict, cap_kwh: float, max_charge_w: float, max_sell_w: float) -> tuple[list[Slot], dict]:
+         p: dict, cap_kwh: float, max_charge_w: float, max_sell_w: float, outages=()) -> tuple[list[Slot], dict]:
     n = len(slots)
     if n == 0:
         return [], {"blad": "brak slotow"}
@@ -156,6 +171,21 @@ def plan(slots: list[datetime], prices: dict, pv: dict, load: dict, weather: dic
             reserve[i] = max(res_min, res_storm)
     if storm_slots:
         LOG.info("Burza w prognozie od %s -> zapas %d%%", storm_slots[0].astimezone(WAW).strftime("%d.%m %H:%M"), res_storm)
+    storm_res = [r > res_min for r in reserve]
+
+    # --- zapas: planowana przerwa PGE (od konca ostatniej taniej strefy przed przerwa do 1 h po jej koncu) ----
+    hold_out = [False] * n
+    out_soc = min(p.get("przerwa_soc", 80), soc_max)
+    if p.get("przerwa_trzymaj") and outages:
+        for o_start, o_end in outages:
+            t_from, t_to = hold_from(o_start), o_end + timedelta(hours=1)
+            hit = [i for i, s in enumerate(slots) if t_from <= s < t_to]
+            for i in hit:
+                hold_out[i] = True
+                reserve[i] = max(reserve[i], out_soc)
+            if hit:
+                LOG.info("Planowana przerwa PGE %s–%s -> magazyn >= %d%% od %s do %s", o_start.astimezone(WAW).strftime("%d.%m %H:%M"),
+                         o_end.astimezone(WAW).strftime("%H:%M"), out_soc, t_from.astimezone(WAW).strftime("%d.%m %H:%M"), t_to.astimezone(WAW).strftime("%H:%M"))
 
     cheap = [is_cheap(s) for s in slots]
     price = [prices.get(s) for s in slots]
@@ -326,6 +356,7 @@ def plan(slots: list[datetime], prices: dict, pv: dict, load: dict, weather: dic
             e = kwh(soc)                                               # energia W baterii [kWh]
             act, grid, imp, exp, why = "self", 0.0, 0.0, 0.0, ""
             ntgt = None
+            put = 0.0
             bezcen = p[f"prog_bezcen_{season(slots[k])}"]
             net = pvk[k] - ld[k]
             over = 0.0                                                 # nadwyzka PV, ktora nie weszla do baterii [kWh AC]
@@ -434,6 +465,16 @@ def plan(slots: list[datetime], prices: dict, pv: dict, load: dict, weather: dic
                 else:
                     e, short = draw(e, -net, kwh(reserve[k]))          # brak w baterii -> dom z sieci
                     imp += short
+            # planowana przerwa PGE: tania strefa w oknie trzymania -> doladuj do przerwa_soc pelna moca
+            if is_ch and hold_out[k] and not (sh and in_sh(k)) and kwh(out_soc) - e > 0.005:
+                add = min(max(ch_k(k) - put, 0.0), kwh(out_soc) - e)
+                if add > 0.005:
+                    e += add
+                    grid += add / ec
+                    imp += add / ec
+                    act = "charge"
+                    why = f"planowana przerwa PGE: doladowanie do {out_soc:.0f}% pelna moca"
+                    ntgt = max(ntgt or 0, out_soc)
             if sell[k] > 0:
                 s_amt = min(sell[k], max(e - kwh(reserve[k]), 0.0) * ed)
                 if s_amt > 0.01:
@@ -448,12 +489,13 @@ def plan(slots: list[datetime], prices: dict, pv: dict, load: dict, weather: dic
             if act == "hold" and exp > 0:
                 act = "self"
             if act == "self":
-                why = "zapas na burze" if reserve[k] > res_min else "autokonsumpcja"
+                why = (f"planowana przerwa PGE: magazyn trzymany na {out_soc:.0f}% (dom ponad to z sieci)" if hold_out[k] and reserve[k] <= out_soc
+                       else "zapas na burze" if reserve[k] > res_min else "autokonsumpcja")
             soc = pct(e)
             out.append(Slot(slots[k].isoformat(), act, round(grid, 3), price[k], round(soc, 1),
-                            round(pvk[k], 3), round(ld[k], 3), cheap[k], reserve[k] > res_min, reserve[k],
+                            round(pvk[k], 3), round(ld[k], 3), cheap[k], storm_res[k], reserve[k],
                             round(imp, 3), round(exp, 3), why,
-                            round(ntgt) if act == "charge" and is_ch and not sh and night(a) and ntgt else None))
+                            round(ntgt) if act == "charge" and is_ch and not sh and night(a) and ntgt else None, hold_out[k]))
 
     summ = {
         "ladowanie_kwh": round(sum(s.grid_kwh for s in out if s.action == "charge"), 2),
@@ -464,6 +506,7 @@ def plan(slots: list[datetime], prices: dict, pv: dict, load: dict, weather: dic
         "import_kwh": round(sum(s.imp for s in out), 2),
         "eksport_kwh": round(sum(s.exp for s in out), 2),
         "burza": bool(storm_slots),
+        "przerwa_pge": any(hold_out),
         "horyzont_do": slots[-1].astimezone(WAW).strftime("%d.%m %H:%M"),
     }
     LOG.info("Plan: %d slotow, ladowanie %.2f kWh, sprzedaz %.2f kWh (~%.2f zl), PV %.2f, dom %.2f",

@@ -28,7 +28,7 @@ class EmsPlanSensor(EmsEntity, SensorEntity):
     def extra_state_attributes(self) -> dict:
         e = self.engine
         return {
-            "plan": [{k: s[k] for k in ("start", "action", "grid_kwh", "price", "soc", "pv", "load", "cheap", "storm", "imp", "exp", "why")} for s in e.plan],
+            "plan": [{k: s[k] for k in ("start", "action", "grid_kwh", "price", "soc", "pv", "load", "cheap", "storm", "imp", "exp", "why")} | {"outage": s.get("outage", False)} for s in e.plan],
             "podsumowanie": e.summary,
             "reczne": e.manual.info() if e.manual else None,
             "algorytm": e.enabled,
@@ -39,6 +39,36 @@ class EmsPlanSensor(EmsEntity, SensorEntity):
             "sprzedaz_ostrzezenie": e.exec.sell_warn,
             "straznik": {"ostrzezenie": getattr(e, "guard_warn", None), "interwencje": getattr(e, "guard_n", 0)},
         }
+
+
+class EmsOutageSensor(EmsEntity, SensorEntity):
+    """v0.6.69: najblizsze planowane wylaczenie pradu wg PGE (stan = start), cala lista w atrybutach (karta, Przeglad)."""
+
+    _attr_icon = "mdi:transmission-tower-off"
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _unrecorded_attributes = frozenset({"lista"})
+
+    def __init__(self, engine) -> None:
+        super().__init__(engine, "przerwa_planowana", "Planowane wylaczenie pradu (PGE)")
+
+    @property
+    def native_value(self):
+        pl = self.engine.out.planned()
+        return pl[0]["od"] if pl else None
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        from datetime import timedelta
+        from zoneinfo import ZoneInfo
+        from .planner import hold_from
+        o, p = self.engine.out, self.engine.p
+        pl = o.planned()
+        nx = pl[0] if pl else None
+        w = ZoneInfo("Europe/Warsaw")
+        hold = [{"od": hold_from(a).astimezone(w).isoformat(), "do": (b + timedelta(hours=1)).astimezone(w).isoformat()} for a, b in o.windows()] if p.get("przerwa_trzymaj") else []
+        return {"od": nx["od"].isoformat() if nx else None, "do": nx["do"].isoformat() if nx else None, "miejscowosc": nx["wies"] if nx else None,
+                "ulice": nx["ulice"] if nx else [], "opis": nx["opis"] if nx else None, "trzymanie_soc": p.get("przerwa_soc") if p.get("przerwa_trzymaj") else None,
+                "trzymanie": hold, **o.attrs()}
 
 
 class EmsManualSensor(EmsEntity, SensorEntity):

@@ -48,6 +48,27 @@ function pgeBox(c) {
     <div class="g3">${val}</div><div class="h" style="margin-top:12px"><span>Liczniki i moce (puste = automatycznie z falownika)</span></div><div class="g3">${ents}</div><div style="display:flex;gap:18px;margin-top:8px">${flags}</div>
     <div class="btns"><button class="btn pri" data-pgesave>Zapisz</button></div></div>`;
 }
+// v0.6.69: planowane przerwy PGE – /api/ems/przerwy (miejscowości, powiat, usługa powiadomień) + trzymanie magazynu
+const OUT = { d: null, busy: false, edit: null, msg: "" };
+function outBox(c) {
+  if (!OUT.d && !OUT.busy) { OUT.busy = true; c.hass.callApi("GET", "ems/przerwy").then(r => { OUT.d = r; OUT.edit = { wsie: (r.miejscowosci || []).join(", "), powiat: r.powiat || "", notify: r.notify || "" }; }).catch(e => { OUT.msg = "Błąd: " + (e.message || e); }).finally(() => { OUT.busy = false; c.render(true); }); }
+  const d = OUT.d, hd = `<div class="sec" id="s-out"><div class="ic ic-v">⚠</div>Planowane przerwy w dostawie prądu (PGE)</div>`;
+  const hold = c.group(`🔋 Magazyn przy planowanej przerwie${tip(T.przerwa_box)}`, `<div class="g3"><div><label class="f">Przy planowanej przerwie trzymaj magazyn${tip(T.przerwa_trzymaj)}</label>${ntog(c, "number.ems_przerwa_trzymaj")}</div>
+    <div><label class="f">Magazyn trzymany na${tip(T.przerwa_soc)}</label>${c.field("number.ems_przerwa_soc", "%")}</div></div>
+    <div class="note">Od końca ostatniej taniej strefy przed przerwą do godziny po jej planowanym końcu magazyn nie schodzi poniżej tej wartości – dom ponad to bierze z sieci (w drogiej strefie po drogiej stawce), sprzedaży poniżej nie ma. Limity twarde (SOC min / max) bez zmian.</div>`, ["number.ems_przerwa_soc"]);
+  if (!d) return `${hd}${hold}<div class="box"><div class="lab">${esc(OUT.msg || "Wczytuję…")}</div></div>`;
+  const dt = x => new Date(x).toLocaleString("pl-PL", { weekday: "short", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" }), hm = x => new Date(x).toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" });
+  const rows = (d.lista || []).map(e => `<tr><td class="hd">${e.typ === "awaria" ? "⚡ awaria" : "⚠ planowane"}</td><td>${dt(e.od)}–${hm(e.do)}</td><td>${esc(e.wies)}</td><td>${esc((e.ulice || []).join(", "))}</td></tr>`).join("");
+  return `${hd}${hold}<div class="box"><div class="h"><span>📍 Obserwowane miejscowości${tip(T.przerwa_wsie)}</span><span class="lab">${esc(OUT.msg)}</span></div>
+    <datalist id="out-svc">${(d.uslugi || []).map(x => `<option value="${esc(x)}">`).join("")}</datalist>
+    <div class="g3"><div style="grid-column:1/-1"><label class="f">Miejscowości (po przecinku; z innego powiatu: „Siestrzeń (grodziski)”)</label><div class="inp"><input type="text" data-out="wsie" value="${esc(OUT.edit.wsie)}" style="width:100%"></div></div>
+      <div><label class="f">Powiat (do rozróżnienia miejscowości o tej samej nazwie)</label><div class="inp"><input type="text" data-out="powiat" value="${esc(OUT.edit.powiat)}" style="width:100%"></div></div>
+      <div><label class="f">Powiadomienia na telefon (puste = wszystkie telefony z aplikacją HA)</label><div class="inp"><input type="text" list="out-svc" data-out="notify" value="${esc(OUT.edit.notify)}" placeholder="notify.mobile_app_…" style="width:100%"></div></div></div>
+    <div class="lab" style="margin-top:8px">Pobrano z PGE: <b>${d.pobrano ? new Date(d.pobrano).toLocaleString("pl-PL") : "jeszcze nie"}</b> · rozpoznane w TERYT: ${Object.keys(d.symbole || {}).length} z ${(d.miejscowosci || []).length}</div>
+    ${d.blad ? `<div class="box err" style="margin:8px 0 0">⚠ ${esc(d.blad)}</div>` : ""}
+    ${rows ? `<div style="overflow:auto;margin-top:8px"><table class="tbl"><tr><th>Rodzaj</th><th>Kiedy</th><th>Miejscowość</th><th>Ulice</th></tr>${rows}</table></div>` : `<div class="note">PGE nie podaje teraz żadnych wyłączeń dla tych miejscowości.</div>`}
+    <div class="btns"><button class="btn" data-outrefresh>Odśwież</button><button class="btn pri" data-outsave>Zapisz</button></div></div>`;
+}
 export const title = "Ustawienia";
 const PAIRS = [["Próg sprzedaży – tania (auto)", "prog_tania", "zł"], ["Próg sprzedaży – droga (auto)", "prog_droga", "zł"], ["Próg „za bezcen”", "prog_bezcen", "zł"],
   ["Mnożnik PV – słonecznie", "mn_slonecznie", "×"], ["Mnożnik PV – pochmurno", "mn_pochmurno", "×"], ["Mnożnik PV – deszcz", "mn_deszcz", "×"], ["Mnożnik PV – śnieg", "mn_snieg", "×"]];
@@ -119,7 +140,7 @@ export function render(c) {
       <button class="btn" data-rawread style="align-self:flex-end">Odczytaj</button><button class="btn off" data-rawwrite style="align-self:flex-end">Zapisz do falownika</button>
       <span class="pill b" style="align-self:flex-end">Wynik: ${esc(res || "–")}</span></div>
       <p class="note">Każdy surowy zapis jest logowany w ESP i w Diagnostyce. Blokada wraca sama po 5 min.</p>` : `<p class="note">Zablokowane. Wszystkie znane rejestry mają swoje pola wyżej.</p>`}</div>`;
-  return `<div class="anchor"><button class="btn" data-go="s-tou">🗓 Harmonogram</button><button class="btn" data-go="s-ems">🤖 EMS</button><button class="btn" data-go="s-src">📚 Historia</button><button class="btn" data-go="s-pge">🧾 PGE</button><button class="btn" data-go="s-lim">🔒 Limity</button><button class="btn" data-go="s-inv">🔌 Inwerter</button></div><div id="s-tou">${tou(c)}</div>${ems}${srcBox(c)}${pgeBox(c)}${limits}${pmaxBox(c)}${inv}${rawbox}`;
+  return `<div class="anchor"><button class="btn" data-go="s-tou">🗓 Harmonogram</button><button class="btn" data-go="s-ems">🤖 EMS</button><button class="btn" data-go="s-out">⚠ Przerwy PGE</button><button class="btn" data-go="s-src">📚 Historia</button><button class="btn" data-go="s-pge">🧾 PGE</button><button class="btn" data-go="s-lim">🔒 Limity</button><button class="btn" data-go="s-inv">🔌 Inwerter</button></div><div id="s-tou">${tou(c)}</div>${ems}${outBox(c)}${srcBox(c)}${pgeBox(c)}${limits}${pmaxBox(c)}${inv}${rawbox}`;
 }
 export function bind(c, r) {
   r.querySelectorAll("[data-pge]").forEach(el => { el.onfocus = () => { c._hold = true; }; el.onblur = () => { c._hold = false; }; el.onchange = () => { PGE.edit[el.dataset.pge] = el.value.trim(); }; });
@@ -145,6 +166,15 @@ export function bind(c, r) {
     catch (e) { SRC.msg = "❌ " + (e.message || e); }
     c.render(true);
   });
+  r.querySelectorAll("[data-out]").forEach(el => { el.onfocus = () => { c._hold = true; }; el.onblur = () => { c._hold = false; }; el.oninput = () => { OUT.edit[el.dataset.out] = el.value; }; });
+  const outPost = async body => {
+    OUT.msg = "Pobieram z PGE…"; c.render(true);
+    try { const d = await c.hass.callApi("POST", "ems/przerwy", body); OUT.d = d; OUT.edit = { wsie: (d.miejscowosci || []).join(", "), powiat: d.powiat || "", notify: d.notify || "" }; OUT.msg = d.blad ? "⚠ zapisano, ale PGE zgłasza błąd" : "✅ Zapisano – lista pobrana z PGE"; }
+    catch (e) { OUT.msg = "❌ " + (e.body?.message || e.message || e); }
+    c.render(true);
+  };
+  r.querySelector("[data-outsave]")?.addEventListener("click", () => outPost({ wsie: OUT.edit.wsie.split(",").map(x => x.trim()).filter(Boolean), powiat: OUT.edit.powiat.trim(), notify: OUT.edit.notify.trim() }));
+  r.querySelector("[data-outrefresh]")?.addEventListener("click", () => outPost({}));
   r.querySelectorAll("[data-ntog]").forEach(el => el.onclick = () => { const id = el.dataset.ntog; c.zapisz([{ entity_id: id, value: num(c.hass, id, 0) >= 0.5 ? 0 : 1 }]); });
   r.querySelectorAll("[data-go]").forEach(b => b.onclick = () => r.getElementById(b.dataset.go)?.scrollIntoView({ behavior: "smooth" }));
   r.querySelector("[data-unlock]")?.addEventListener("click", () => { raw.unlocked = raw.unlocked > Date.now() ? 0 : Date.now() + 300000; c.log(`Surowy rejestr ${raw.unlocked ? "ODBLOKOWANY" : "zablokowany"}`); c.render(true); });

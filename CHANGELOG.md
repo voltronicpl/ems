@@ -1,5 +1,14 @@
 # Zmiany EMS
 
+## 0.6.69
+- **Planowane wyłączenia prądu z PGE**: EMS co ok. 15 min pobiera z PGE Dystrybucja planowane wyłączenia i awarie dla Rozalina i wsi stycznych (Młochów, Kostowiec, Urzut, Stara Wieś, Krakowiany, Wola Krakowiańska, Parole, Rusiec). Lista miejscowości, powiat i usługa powiadomień: Ustawienia → „⚠ Przerwy PGE” (miejscowość z innego powiatu wpisz jako „Siestrzeń (grodziski)”).
+- **Pasek na karcie i w Przeglądzie** (na samej górze, nad domem): „Jutro 11:00–15:00 planowane wyłączenie prądu w okolicy: Rozalin, ul. …”. Pojawia się 48 h przed przerwą, znika po jej końcu. Trwająca awaria wg PGE też jest pokazana.
+- **Trzymanie magazynu**: Ustawienia → „Przy planowanej przerwie trzymaj magazyn” (domyślnie włączone) + „Magazyn trzymany na” (domyślnie 80 %). Od końca ostatniej taniej strefy przed przerwą do godziny po jej planowanym końcu magazyn nie schodzi poniżej tej wartości: dom ponad to bierze z sieci, sprzedaży poniżej nie ma. Tania strefa w tym oknie doładowuje do tej wartości pełną mocą; w drogiej strefie EMS nie dokupuje, tylko trzyma to, co jest.
+- **Nowe encje**: `sensor.ems_przerwa_planowana` (start najbliższej planowanej przerwy; atrybuty `lista`, `trzymanie`, `blad`), `binary_sensor.ems_awaria_pge`, `number.ems_przerwa_trzymaj`, `number.ems_przerwa_soc`.
+- **Powiadomienia**: na 24 h przed przerwą i przy jej starcie – powiadomienie w HA i na telefony z aplikacją HA (albo na usługę wpisaną w Ustawieniach).
+- EMS widzi tylko to, co PGE opublikuje – nieogłoszonej awarii nie pokaże. Błąd pobierania widać w Ustawieniach i w logu `[przerwy]`.
+- Test `tests/test_przerwa.py`.
+
 ## 0.6.68
 - **Nowa encja `binary_sensor.ems_g12_tania_strefa`**: tania strefa PGE G12 liczona tak samo jak w planie EMS (czas licznika CET, lato 15–17 / zima 13–15, noc 22–6). Atrybuty: `minut_do_taniej`, `minut_do_konca`, `nastepna_zmiana`, `cena_zl_kwh`, `sezon`. Z niej bierze strefę pakiet pompy ciepła (`ha-karta-pompa-ciepla` v1.51).
 - **Rekuperacja jako źródło zużycia**: Ustawienia → Historia do nauki → pole „🌀 Rekuperacja (kWh lub W)”. EMS liczy ją jak urządzenie (profil dzień tygodnia × godzina), odejmuje od bazy domu i dokłada do prognozy. Pole puste = bez zmian.

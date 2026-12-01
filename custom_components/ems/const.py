@@ -1,6 +1,6 @@
 """Stale integracji EMS."""
 DOMAIN = "ems"
-VERSION = "0.6.68"
+VERSION = "0.6.69"
 CONF_DEVICE = "device"          # prefiks encji ESPHome, np. "ecobss"
 DEFAULT_DEVICE = "ecobss"
 POLL_NUMBER = "interwal_odczytu"
@@ -141,6 +141,8 @@ PARAMS = {
     "tou_min_blok_min": ("Najkrotszy punkt TOU (autokonsumpcja / trzymanie)", 15, 180, 15, "min", 60),
     "max_pobor_w": ("Max pobor z sieci (przylacze)", 1000, 40000, 100, "W", 10000),
     "burza_wyprzedzenie_h": ("Burza - zapas od (h przed)", 0, 12, 0.5, "h", 3),
+    "przerwa_trzymaj": ("Planowana przerwa PGE - trzymaj magazyn (1 = wl.)", 0, 1, 1, "", 1),
+    "przerwa_soc": ("Planowana przerwa PGE - magazyn trzymany na", 10, 100, 1, "%", 80),
     "pojemnosc_wh": ("Pojemnosc baterii", 1000, 100000, 100, "Wh", 15000),
     "pv_moc_w": ("Moc PV", 0, 50000, 10, "Wp", 3300),
     "pv_sprawnosc": ("Sprawnosc instalacji PV", 30, 100, 1, "%", 80),

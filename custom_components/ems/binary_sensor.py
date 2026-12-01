@@ -18,7 +18,7 @@ from .entity import EmsEntity
 
 
 async def async_setup_entry(hass, entry, async_add_entities) -> None:
-    async_add_entities([EmsG12Cheap(hass.data[DOMAIN][entry.entry_id])])
+    async_add_entities([EmsG12Cheap(hass.data[DOMAIN][entry.entry_id]), EmsPgeFault(hass.data[DOMAIN][entry.entry_id])])
 
 
 def _next_change(now: datetime, cheap: bool) -> int:
@@ -65,3 +65,24 @@ class EmsG12Cheap(EmsEntity, BinarySensorEntity):
     @property
     def extra_state_attributes(self) -> dict:
         return self._attrs
+
+
+class EmsPgeFault(EmsEntity, BinarySensorEntity):
+    """v0.6.69: on = PGE pokazuje trwajaca awarie w obserwowanych miejscowosciach (outages.py). Odswiezane z planem."""
+
+    _dom = "binary_sensor"
+    _attr_icon = "mdi:flash-alert"
+    _attr_device_class = "problem"
+
+    def __init__(self, engine) -> None:
+        super().__init__(engine, "awaria_pge", "Awaria pradu w okolicy (PGE)")
+
+    @property
+    def is_on(self) -> bool:
+        return bool(self.engine.out.faults())
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        from .outages import as_json
+        o = self.engine.out
+        return {"awarie": [as_json(e) for e in o.faults()], "miejscowosci": o.wsie, "pobrano": o.at.isoformat() if o.at else None, "blad": o.error}
