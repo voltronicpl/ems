@@ -1,5 +1,18 @@
 # Zmiany EMS
 
+## 0.6.71
+- **Nowa zakładka „⚡ Energia”** (między PGE a Plan) – wszystko o energii w jednym miejscu, w stylu EMS:
+  - **okres**: Dzień / Tydzień / Miesiąc / Rok, strzałki, porównanie z poprzednim okresem,
+  - **podsumowanie**: zużycie domu, z sieci (tania / droga), PV, do sieci, bateria, koszt prądu w G12, woda,
+  - **Prąd**: wykres zużycia domu wg źródła (sieć tania, sieć droga, bateria, PV) z paskiem stref G12, „z czego żył dom”, tabela źródeł z kosztem,
+  - **Urządzenia**: ranking wszystkich liczników prądu + „reszta niezmierzona”, paski „kiedy pracowały”,
+  - **Woda**: zużycie w okresie, średnia, ostatnie 7 dni, podział na urządzenia,
+  - **Teraz**: moce na żywo z falownika + urządzenia z czujnikiem mocy,
+  - **Historia**: 12 miesięcy (dom, sieć, PV, do sieci, woda, koszt); klik w wiersz otwiera ten miesiąc.
+- **Skąd dane**: lista liczników (sieć, PV, bateria, woda, urządzenia) z konfiguracji Energii w Home Assistant (Ustawienia → Dashboardy → Energia), liczby ze statystyk długoterminowych HA. Zakładka niczego nie zapisuje. Brak licznika = podpowiedź, gdzie go dodać.
+- Koszt liczony z godzinowego poboru z sieci × stawka G12 (0,61 / 1,25 zł).
+- Diagnostyka: odświeżanie logów po przesunięciu zakładek (numer zakładki 5 → 6).
+
 ## 0.6.70
 - **Przerwy PGE – lista miejscowości**: tylko te, które faktycznie graniczą z Rozalinem (obręby ewidencyjne): **Rozalin, Młochów, Kostowiec, Urzut, Siestrzeń** (gmina Żabia Wola, powiat grodziski). Z listy wypadły Stara Wieś, Krakowiany, Wola Krakowiańska, Parole, Rusiec.
 - Nieruszana lista 9 wsi z v0.6.69 zostanie przy starcie podmieniona na nową; lista zmieniona ręcznie w Ustawieniach zostaje bez zmian.

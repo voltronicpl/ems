@@ -2,9 +2,9 @@
 import { S, num, g12, CSS, esc, bindCharts, ui } from "./core.js";
 const V = new URL(import.meta.url).search;
 const LOGO = new URL("./logo.png", import.meta.url).href, BG = new URL("./bg.jpg", import.meta.url).href;   // logo w naglowku (sciezka z wersja -> bez starego cache)             // ?v=wersja -> takze dla modulow zakladek
-const NAMES = ["overview", "pge", "plan", "learn", "settings", "diag"];
+const NAMES = ["overview", "pge", "energy", "plan", "learn", "settings", "diag"];
 // v0.6.58: bez top-level await – panel rejestruje sie od razu, zakladki doladowywane osobno (Przeglad pierwszy), z ponowna proba
-const TITLES = ["Przegląd", "PGE", "Plan", "🧠 Nauka", "Ustawienia", "Diagnostyka"];
+const TITLES = ["Przegląd", "PGE", "⚡ Energia", "Plan", "🧠 Nauka", "Ustawienia", "Diagnostyka"];
 const TABS = NAMES.map((n, i) => ({ title: TITLES[i], _pending: true, render: () => `<div class="box" style="text-align:center;padding:40px">Ładuję EMS – ${TITLES[i]}…</div>` }));
 const LOADING = {}, PANELS = new Set();
 function loadTab(i, tries = 0) {
