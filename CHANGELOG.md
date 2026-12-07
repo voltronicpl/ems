@@ -1,5 +1,13 @@
 # Zmiany EMS
 
+## 0.6.72
+- **Energia – okresy liczone wstecz od dziś**: Tydzień = ostatnie 7 dni, Miesiąc = ostatnie 30 dni, Rok = ostatnie 12 miesięcy (wcześniej tydzień / miesiąc / rok kalendarzowy, więc w poniedziałek „Tydzień” pokazywał jeden dzień). Strzałki przesuwają o cały okres.
+- **Energia – Urządzenia jako karty z wykresikiem**: każde urządzenie ma własny mały wykres pracy w wybranym okresie (Dzień: co 5 minut dla ostatnich ok. 9 dni, starsze dni co godzinę; dłuższe okresy dzień po dniu / miesiąc po miesiącu), każdy we własnej skali. Klik w wykresik pokazuje wartość z tego miejsca. Zniknęły paski „Kiedy pracowały” i osobny ranking. Urządzenia bez zużycia w okresie są wypisane w jednej linijce pod kartami.
+- **Energia – podsumowanie roczne urządzenia** (ostatnie 12 miesięcy): kWh, wartość wg stawek G12 oraz liczba uruchomień ze średnim kWh na jedno albo – dla urządzeń pracujących przez ponad połowę godzin – godziny pracy. Uruchomienie = ciąg godzin z poborem powyżej progu czuwania (liczone z danych godzinowych, więc dwa cykle bez przerwy to jedno uruchomienie). Licznik krótszy niż rok pokazuje „Od <miesiąc>”.
+- **Energia – Historia: cała dostępna** – wszystkie miesiące ze statystyk HA, z sumą dla każdego roku.
+- **Energia – starsza historia**: dla sieci, PV i baterii stare liczniki z Ustawienia → Historia do nauki uzupełniają okres sprzed pierwszego odczytu nowego licznika (jak w zakładce PGE). Sklejenie co do dnia (w widoku Dzień co do godziny).
+- **Ikona i logo EMS** w `custom_components/ems/brand/` – widoczne w Home Assistant 2026.3 i nowszym (Ustawienia → Integracje).
+
 ## 0.6.71
 - **Nowa zakładka „⚡ Energia”** (między PGE a Plan) – wszystko o energii w jednym miejscu, w stylu EMS:
   - **okres**: Dzień / Tydzień / Miesiąc / Rok, strzałki, porównanie z poprzednim okresem,
