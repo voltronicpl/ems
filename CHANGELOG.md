@@ -1,5 +1,15 @@
 # Zmiany EMS
 
+## 0.6.73
+- **Przegląd – Profil mocy**:
+  - **SOC liczony od linii zera** – 0 % na zerze, 100 % na górze wykresu (wcześniej 0 % było na samym dole, a 50 % na zerze),
+  - **sieć z odwróconym znakiem** – pobór z sieci nad zerem, oddawanie pod zerem (linia faktyczna, prognoza i dymek),
+  - **bez linii „Bateria”** (ładowanie widać po SOC) – zniknęła z wykresu, legendy i dymka,
+  - kolumny kupna tylko nad zerem, kolumny sprzedaży tylko pod zerem. Poświaty bez zmian.
+- **Energia – Prąd jako wykres liniowy**: zamiast słupków „wg źródła” linie mocy w czasie – Sieć (pobór nad zerem, oddawanie pod zerem), SOC baterii od linii zera (skala po prawej), Dom i PV. Dzień: co 5 minut (ostatnie ok. 9 dni, starsze dni średnie godzinowe), Tydzień / Miesiąc: średnie godzinowe, Rok: średnie dzienne. Dymek po najechaniu / dotknięciu, klik w nazwę chowa linię. Moce ze statystyk czujników falownika; gdy ich nie ma – wyliczone z liczników energii (dopisek „z liczników energii”). Pasek „Z czego żył dom” i tabela kosztów zostają.
+- **Energia – duży wykres „Praca urządzeń w czasie”**: jedna linia na urządzenie we wspólnej skali, dymek pokazuje, co o danej porze ile ciągnęło (od największego), klik w nazwę chowa linię. Dzień: moc co 5 minut, dłuższe okresy: kWh na dzień / miesiąc. Małe wykresiki na kartach zostają.
+- **Energia – poprawka „Reszta niezmierzona”**: liczba w nagłówku karty to teraz suma tego, co pokazuje wykresik (wcześniej w widoku Rok wychodziło 0,00 kWh, bo miesiące bez danych domu zjadały resztę).
+
 ## 0.6.72
 - **Energia – okresy liczone wstecz od dziś**: Tydzień = ostatnie 7 dni, Miesiąc = ostatnie 30 dni, Rok = ostatnie 12 miesięcy (wcześniej tydzień / miesiąc / rok kalendarzowy, więc w poniedziałek „Tydzień” pokazywał jeden dzień). Strzałki przesuwają o cały okres.
 - **Energia – Urządzenia jako karty z wykresikiem**: każde urządzenie ma własny mały wykres pracy w wybranym okresie (Dzień: co 5 minut dla ostatnich ok. 9 dni, starsze dni co godzinę; dłuższe okresy dzień po dniu / miesiąc po miesiącu), każdy we własnej skali. Klik w wykresik pokazuje wartość z tego miejsca. Zniknęły paski „Kiedy pracowały” i osobny ranking. Urządzenia bez zużycia w okresie są wypisane w jednej linijce pod kartami.

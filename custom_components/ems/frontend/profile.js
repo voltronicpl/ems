@@ -10,6 +10,9 @@ import { BUYSELL } from "./core.js";
 const W = 900, H = 330, L = 64, R = 46, T = 16, B = 34;
 const SER = [["pv", "#facc15", "PV"], ["bat", "#22e07a", "Bateria"], ["grid", "#ff4d5e", "Sieć"], ["dom", "#1e9bff", "Dom"], ["soc", "#a78bfa", "SOC (bateria)"]];
 const OFF = {};
+// v0.6.73: rysowane linie – bez mocy baterii (widac ja po SOC); dane dalej maja znaki: bat + ladowanie, grid + oddawanie,
+// ale siec jest RYSOWANA odwrotnie: pobor nad zerem, oddawanie pod zerem
+const DRAW = SER.filter(([k]) => k !== "bat");
 // v0.6.48: podswietlenie z wierszy "Energia dzis" (najechanie) – klucz -> warunek na minucie (znaki: bat + ladowanie, grid + oddawanie)
 export const HL = { k: null };
 const HLR = {
@@ -33,8 +36,9 @@ export function profile(c, w0) {
   const w = w0 || nowWindow(12), meas = range(c, w.t0, w.t0 + 24 * 36e5).map(disp), sm = slots(c, w.t0, w.t1);
   const fc = []; for (let t = Math.max(w.now, w.t0) - (w.now % 6e4); t < w.t1; t += 6e4) { const k = kw(sm.get(Math.floor(t / 9e5) * 9e5)); fc.push(k ? { t, ...k } : { t }); }
   const X = t => L + (t - w.t0) / (w.t1 - w.t0) * (W - L - R);
-  const all = [...meas.flatMap(r => ["pv", "bat", "grid", "dom"].filter(k => !OFF[k]).map(k => Math.abs(r[k] || 0))), ...fc.flatMap(r => ["pv", "bat", "grid", "dom"].filter(k => !OFF["p_" + k]).map(k => Math.abs(r[k] || 0)))];
-  const top = Math.max(2.5, Math.ceil(Math.max(0, ...all) / 2.5) * 2.5), Y = v => T + (top - v) / (2 * top) * (H - T - B), YS = p => T + (100 - p) / 100 * (H - T - B);
+  const all = [...meas.flatMap(r => ["pv", "grid", "dom"].filter(k => !OFF[k]).map(k => Math.abs(r[k] || 0))), ...fc.flatMap(r => ["pv", "grid", "dom"].filter(k => !OFF["p_" + k]).map(k => Math.abs(r[k] || 0)))];
+  const top = Math.max(2.5, Math.ceil(Math.max(0, ...all) / 2.5) * 2.5), Y = v => T + (top - v) / (2 * top) * (H - T - B), YS = p => Y(p / 100 * top);   // v0.6.73: SOC od linii zera (0 % na zerze, 100 % na gorze)
+  const yOf = k => k === "soc" ? YS : k === "grid" ? (v => Y(-v)) : Y;
   const stp = top <= 5 ? 1 : top <= 10 ? 2.5 : 5;
   let g = `<defs>${SER.map(([k, col]) => `<linearGradient id="pf-${k}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".45"/><stop offset=".5" stop-color="${col}" stop-opacity=".08"/><stop offset="1" stop-color="${col}" stop-opacity=".45"/></linearGradient>`).join("")}<filter id="pf-gl"><feGaussianBlur stdDeviation="2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>`;
   for (let v = -top; v <= top + 1e-9; v += stp) g += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" class="pf-grid${Math.abs(v) < 1e-9 ? " z" : ""}"/><text x="${L - 8}" y="${Y(v) + 4}" text-anchor="end" class="pf-ax">${fmt(v, 1)}</text>`;
@@ -43,7 +47,8 @@ export function profile(c, w0) {
   g += `<text transform="translate(16 ${(H - B + T) / 2}) rotate(-90)" text-anchor="middle" class="pf-yl">Moc [kW]</text>`;
   // kolumny kupna / sprzedazy przez cala wysokosc (delikatne): reczne zlecenia + plan EMS do przodu; bez napisow (szczegoly w dymku)
   const colr = (a, e, k) => { if (HL.k) return;                 // podswietlanie: zwykle kolumny kupna / sprzedazy znikaja – zostaje tylko to, czego dotyczy wiersz
-    if (e - a > 0.5) g += `<rect x="${a.toFixed(1)}" y="${T}" width="${Math.max(e - a, 1.5).toFixed(1)}" height="${H - T - B}" fill="${BUYSELL[k]}" opacity=".22"/><rect x="${a.toFixed(1)}" y="${T}" width="${Math.max(e - a, 1.5).toFixed(1)}" height="3" fill="${BUYSELL[k]}" opacity=".9"/>`; };
+    const up = k !== "sprzedaj", y0 = up ? T : Y(0), hh = up ? Y(0) - T : H - B - Y(0);       // v0.6.73: kupno (pobor) nad zerem, sprzedaz (oddawanie) pod zerem
+    if (e - a > 0.5) g += `<rect x="${a.toFixed(1)}" y="${y0.toFixed(1)}" width="${Math.max(e - a, 1.5).toFixed(1)}" height="${hh.toFixed(1)}" fill="${BUYSELL[k]}" opacity=".22"/><rect x="${a.toFixed(1)}" y="${(up ? T : H - B - 3).toFixed(1)}" width="${Math.max(e - a, 1.5).toFixed(1)}" height="3" fill="${BUYSELL[k]}" opacity=".9"/>`; };
   for (const b of bands(w.t0, w.t1)) { const a = Math.max(L, X(b.a)), e = Math.min(W - R, X(b.b)); colr(a, e, b.typ === "sprzedaj" ? "sprzedaj" : "kup"); }
   for (let t = Math.floor(Math.max(w.now, w.t0) / 9e5) * 9e5; t < w.t1; t += 9e5) { const a = (sm.get(t) || {}).action, k = a === "charge" ? "kup" : a === "sell" ? "sprzedaj" : null; if (k) colr(Math.max(L, X(Math.max(t, w.now))), Math.min(W - R, X(t + 9e5)), k); }
   // RCE (zl/kWh) – delikatna linia na ukrytej osi cen (0…max), schodki co 15 min
@@ -77,7 +82,7 @@ export function profile(c, w0) {
     hlNote = `✦ ${hlNote || HLR[H0].n}: ${first != null ? `było ${sumOn ? fmt(kwh, 2, "kWh") + " " : ""}${hm(first)}–${hm(last)}` : "wcześniej brak"}${firstF != null ? ` · plan ${sumOn ? fmt(kwhF, 2, "kWh") + " " : ""}${hm(firstF)}–${hm(lastF)}` : " · w planie brak"}`;
   }
   const hlSer = H0 ? (H0.startsWith("man_") ? [] : HLR[H0].s) : null;
-  for (const [k, col] of SER) { const y = k === "soc" ? YS : Y;   // OFF[k] = pomiar, OFF["p_" + k] = prognoza (osobno)
+  for (const [k, col] of DRAW) { const y = yOf(k);   // OFF[k] = pomiar, OFF["p_" + k] = prognoza (osobno)
     g += `<g opacity="${hlSer && !hlSer.includes(k) ? 0.35 : 1}">`;
     const d = OFF[k] ? "" : path(smr, k, y), f = OFF["p_" + k] ? "" : path(fc, k, y);
     if (d && k !== "soc") g += d.split("M").filter(Boolean).map(q => { const pts = q.split("L"), x0 = pts[0].split(" ")[0], x1 = pts[pts.length - 1].split(" ")[0]; return `<path d="M${q}L${x1} ${Y(0)}L${x0} ${Y(0)}Z" fill="url(#pf-${k})"/>`; }).join("");
@@ -87,9 +92,9 @@ export function profile(c, w0) {
     <rect x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}" fill="#050c14" opacity=".7" mask="url(#pf-hlm)"/>${hlSp.map(([x, wd]) => `<line x1="${x}" x2="${x + wd}" y1="${T + 1}" y2="${T + 1}" stroke="#fff" stroke-width="2" opacity=".8"/>`).join("")}`;
   if (hlNote) g += `<rect x="${L + 6}" y="${T + 4}" width="${hlNote.length * 6.6 + 16}" height="22" rx="8" fill="#0b1828e6" stroke="#2a4560"/><text x="${L + 14}" y="${T + 19}" style="fill:#fff;font-size:12.5px;font-weight:600">${esc(hlNote)}</text>`;
   if (w.now > w.t0 && w.now < w.t1) g += `<line x1="${X(w.now)}" x2="${X(w.now)}" y1="${T}" y2="${H - B}" stroke="#e2e8f0" stroke-width="1.2" stroke-dasharray="4 4"/><text x="${X(w.now) + 5}" y="${H - B - 6}" class="pf-ax">teraz</text>`;
-  cur = { w, meas, fc, X, Y, YS, sm, dep: num(c.hass, "number.ems_depozyt_mnoznik", 1.23) };
+  cur = { w, meas, fc, X, Y, YS, yOf, sm, dep: num(c.hass, "number.ems_depozyt_mnoznik", 1.23) };
   const last = meas.length ? meas[meas.length - 1] : {};
-  const lrow = (lab, pre, dash) => `<div class="pf-lrow"><span class="pf-lt">${lab}</span><button class="pf-lg pf-all${SER.every(([k]) => OFF[pre + k]) ? " off" : ""}" data-pflg="${SER.map(([k]) => pre + k).join(",")}">Wszystkie</button>${SER.map(([k, col, n]) => `<button class="pf-lg${OFF[pre + k] ? " off" : ""}" data-pflg="${pre + k}"><svg width="22" height="8"><line x1="1" y1="4" x2="21" y2="4" stroke="${col}" stroke-width="2.4" ${dash ? 'stroke-dasharray="4 3"' : ""}/></svg>${n}</button>`).join("")}</div>`;
+  const lrow = (lab, pre, dash) => `<div class="pf-lrow"><span class="pf-lt">${lab}</span><button class="pf-lg pf-all${DRAW.every(([k]) => OFF[pre + k]) ? " off" : ""}" data-pflg="${DRAW.map(([k]) => pre + k).join(",")}">Wszystkie</button>${DRAW.map(([k, col, n]) => `<button class="pf-lg${OFF[pre + k] ? " off" : ""}" data-pflg="${pre + k}"><svg width="22" height="8"><line x1="1" y1="4" x2="21" y2="4" stroke="${col}" stroke-width="2.4" ${dash ? 'stroke-dasharray="4 3"' : ""}/></svg>${n}</button>`).join("")}</div>`;
   const leg = lrow("── Faktyczne", "", false) + lrow("┄┄ Prognozy", "p_", true) + `<div class="pf-lrow"><span class="pf-lt">Inne</span><button class="pf-lg${OFF.rce ? " off" : ""}" data-pflg="rce"><svg width="22" height="8"><line x1="1" y1="4" x2="21" y2="4" stroke="#22d3ee" stroke-width="2" opacity=".6"/></svg>Cena RCE</button></div>`;
   return `<div class="pf-wrap" data-prof><svg viewBox="0 0 ${W} ${H}" width="100%" class="pf-svg">${g}<line class="pcl" x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="#fff" stroke-width="1.4" stroke-dasharray="5 4" style="display:none"/><g class="pdots"></g></svg><div class="pf-tip" style="display:none"></div></div>
     <div class="pf-foot"><div class="pf-legs">${leg}</div><div class="pf-soc">${ic("battery", 18)} SOC: <b>${fmt(last.soc, 0, "%")}</b></div></div>`;
@@ -100,13 +105,12 @@ function tip(box, t) {
   if (!cur || t == null || t < cur.w.t0 || t >= cur.w.t1) { l.style.display = tp.style.display = "none"; dots.innerHTML = ""; return; }
   const past = t <= cur.w.now, src = past ? cur.meas : cur.fc, r = src.find(x => x.t <= t && t < x.t + 6e4) || src[src.length - 1] || {};
   const x = cur.X(t); l.setAttribute("x1", x); l.setAttribute("x2", x); l.style.display = "";
-  dots.innerHTML = SER.filter(([k]) => r[k] != null).map(([k, col]) => `<circle cx="${x}" cy="${(k === "soc" ? cur.YS : cur.Y)(r[k])}" r="5" fill="${col}" stroke="#fff" stroke-width="1.5"/>`).join("");
+  dots.innerHTML = DRAW.filter(([k]) => r[k] != null).map(([k, col]) => `<circle cx="${x}" cy="${cur.yOf(k)(r[k])}" r="5" fill="${col}" stroke="#fff" stroke-width="1.5"/>`).join("");
   const sg = v => (v > 0 ? "+" : "") + fmt(v, 2) + " kW", pf = past ? "" : ` <span class="pf-pr">(prognoza)</span>`;
   const row = (col, txt) => `<div><i style="background:${col}"></i>${txt}</div>`;
   tp.innerHTML = `<div class="pf-th">${ic("clock", 18)} <b>${new Date(t).toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" })}</b>${pf}</div>`
     + (r.pv != null ? row("#facc15", `PV: ${fmt(r.pv, 2)} kW`) : "")
-    + (r.bat != null ? row("#22e07a", `Bateria: ${sg(r.bat)} ${r.bat > 0.02 ? "(ładowanie)" : r.bat < -0.02 ? "(rozładowanie)" : ""}`) : "")
-    + (r.grid != null ? row("#ff4d5e", `Sieć: ${sg(r.grid)} ${r.grid < -0.02 ? "(pobór)" : r.grid > 0.02 ? "(oddawanie)" : ""}`) : "")
+    + (r.grid != null ? row("#ff4d5e", `Sieć: ${sg(-r.grid)} ${r.grid < -0.02 ? "(pobór)" : r.grid > 0.02 ? "(oddawanie)" : ""}`) : "")
     + (r.dom != null ? row("#1e9bff", `Dom: ${fmt(r.dom, 2)} kW`) : "")
     + (r.soc != null ? row("#a78bfa", `SOC: ${fmt(r.soc, 0, "%")}`) : "")
     + (() => { const p = (cur.sm.get(Math.floor(t / 9e5) * 9e5) || {}).price; return p == null ? "" : row("#22d3ee", `RCE: ${fmt(p, 2)} zł · depozyt: ${fmt(p * cur.dep, 2)} zł`); })()

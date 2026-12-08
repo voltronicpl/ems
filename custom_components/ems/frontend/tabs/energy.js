@@ -5,12 +5,13 @@
 import { fmt, esc, num, cheapAt, G12_ZL, ui } from "../core.js";
 export const title = "Energia";
 
-const st = { okres: "dzien", ref: null, cmp: true, prefs: null, prefsAt: 0, d: null, key: "", busy: false, at: 0, hist: null, histAt: 0, histBusy: false, year: null, yearAt: 0, yearBusy: false, sel: {} };
+const st = { okres: "dzien", ref: null, cmp: true, prefs: null, prefsAt: 0, d: null, key: "", busy: false, at: 0, hist: null, histAt: 0, histBusy: false, year: null, yearAt: 0, yearBusy: false, sel: {}, off: {} };
 const OKR = { dzien: "Dzień", tydz: "Tydzień", mies: "Miesiąc", rok: "Rok" };
 const PREV = { dzien: "poprzednim dniem", tydz: "poprzednimi 7 dniami", mies: "poprzednimi 30 dniami", rok: "poprzednim rokiem" };
 const MIES = ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"];
 const MIESL = ["Styczeń", "Luty", "Marzec", "Kwiecień", "Maj", "Czerwiec", "Lipiec", "Sierpień", "Wrzesień", "Październik", "Listopad", "Grudzień"];
 const WD = ["nd", "pn", "wt", "śr", "cz", "pt", "so"];
+const LC = { grid: "#ff4d5e", dom: "#1e9bff", pv: "#facc15", soc: "#a78bfa" };   // linie jak w Profilu mocy (Przeglad)
 const C = { tania: "#4f9bff", droga: "#ff7a45", bat: "#3ee07a", pv: "#facc15", exp: "#c4b5fd", dom: "#e8eef5", woda: "#38d6e0", grey: "#8fa6bd" };
 const PAL = ["#ff7a45", "#38d6e0", "#facc15", "#4f9bff", "#3ee07a", "#c4b5fd", "#f472b6", "#fb923c", "#a3e635", "#22d3ee", "#e879f9", "#fda4af"];
 const H = 3600000, M5 = 300000, CATS = ["imp", "exp", "pv", "chg", "dis"];
@@ -72,10 +73,10 @@ export function parsePrefs(p, old = {}) {
 }
 const hasEl = P => P && (P.imp.length || P.pv.length || P.dis.length);
 const elIds = P => [...CATS.flatMap(k => P[k]), ...Object.values(P.old)];
-function stats(hass, ids, a, b, period) {
+function stats(hass, ids, a, b, period, type = "change") {
   const end = new Date(Math.min(+b, Date.now()));
   if (!ids.length || a >= end) return Promise.resolve({});
-  return hass.callWS({ type: "recorder/statistics_during_period", start_time: a.toISOString(), end_time: end.toISOString(), statistic_ids: ids, period, types: ["change"], units: { energy: "kWh", volume: "L" } });
+  return hass.callWS({ type: "recorder/statistics_during_period", start_time: a.toISOString(), end_time: end.toISOString(), statistic_ids: ids, period, types: [type], units: { energy: "kWh", volume: "L", power: "kW" } });
 }
 const rows = (res, id) => (res?.[id] || []).map(x => ({ t: typeof x.start === "number" ? x.start : Date.parse(x.start), v: Math.max(0, Number(x.change) || 0) })).filter(x => !isNaN(x.t));
 // wiersze kategorii (imp/exp/pv/chg/dis): nowe liczniki + stary tylko sprzed pierwszego nowego wiersza
@@ -88,6 +89,9 @@ function catRows(res, P, k) {
 function fill(list, a, per, n) { const out = new Array(n).fill(0); for (const x of list) { const i = bidx(x.t, a, per); if (i >= 0 && i < n) out[i] += x.v; } return out; }
 const into = (res, ids, a, per, n) => fill(ids.flatMap(id => rows(res, id)), a, per, n);
 const sum = a => a.reduce((p, q) => p + q, 0);
+// srednie (moc, SOC): tablica z null tam, gdzie brak odczytu
+function means(res, id, a, per, n) { const out = new Array(n).fill(null); for (const x of res?.[id] || []) { const t = typeof x.start === "number" ? x.start : Date.parse(x.start), i = bidx(t, a, per), v = Number(x.mean); if (i >= 0 && i < n && x.mean != null && !isNaN(v)) out[i] = v; } return out; }
+const cut = (arr, B) => { const now = Date.now(); return arr.map((v, i) => B[i] > now ? null : v); };
 // koszt G12 z godzinowego poboru z sieci: [tania kWh, droga kWh] w kubelkach okresu
 function zones(list, a, per, n) { const ch = new Array(n).fill(0), dr = new Array(n).fill(0); for (const x of list) { const i = bidx(x.t, a, per); if (i >= 0 && i < n) (cheapAt(new Date(x.t)) ? ch : dr)[i] += x.v; } return [ch, dr]; }
 const koszt = (ch, dr) => ch * G12_ZL.cheap + dr * G12_ZL.expensive;
@@ -105,7 +109,7 @@ export function compute(P, R, main, hourly, okres) {
   const T = { imp: sum(imp), exp: sum(exp), pv: sum(pv), chg: sum(chg), dis: sum(dis), home: sum(home), tania: sum(zc), droga: sum(zd), sPv: sum(sPv), sBat: sum(sBat), sTa: sum(sTa), sDr: sum(sDr) };
   T.koszt = koszt(T.tania, T.droga);
   const top = dev.filter(d => !d.parent), restArr = home.map((h, i) => Math.max(0, h - sum(top.map(d => d.arr[i]))));
-  T.rest = Math.max(0, T.home - sum(top.map(d => d.tot)));
+  T.rest = sum(restArr);                                   // v0.6.73: suma kubelkow (jak wykresik), nie roznica sum z calego okresu
   const water = into(main, P.water, R.a, R.per, n), wdev = P.wdev.map(d => ({ ...d, tot: sum(into(main, [d.id], R.a, R.per, n)) })).sort((x, y) => y.tot - x.tot);
   T.water = sum(water); T.wrest = Math.max(0, T.water - sum(wdev.filter(d => !d.parent).map(d => d.tot)));
   return { B, n, okres, per: R.per, imp, exp, pv, chg, dis, home, sPv, sBat, sTa, sDr, dev, restArr, water, wdev, T };
@@ -139,19 +143,30 @@ function load(c) {
   (async () => {
     const P = await prefs(c), h = c.hass, el = elIds(P), devIds = P.dev.map(d => d.id), all = [...el, ...P.water, ...devIds, ...P.wdev.map(d => d.id)];
     const pr = range(st.okres, shift(st.okres, ref, -1)), coarse = st.okres === "dzien" ? "hour" : "day", q = R.per === "month" ? "day" : R.per;   // rok: pytamy dziennie (sklejanie starego licznika co do dnia), kubelki miesieczne
-    const fineOk = st.okres === "dzien" && devIds.length && Date.now() - R.a < 9 * 86400000;       // HA trzyma 5-minutowe ok. 10 dni
-    const [main, hourly, pmain, phour, w7, fine] = await Promise.all([
+    const recent = st.okres === "dzien" && Date.now() - R.a < 9 * 86400000, fineOk = recent && devIds.length;       // HA trzyma 5-minutowe ok. 10 dni
+    const per2 = st.okres === "dzien" ? (recent ? "5minute" : "hour") : st.okres === "rok" ? "day" : "hour";     // rozdzielczosc wykresu liniowego Prad
+    const pid = { grid: c.e("siec_moc_suma"), dom: c.e("obciazenie_moc_suma"), pv: c.e("pv_moc_suma"), soc: c.e("bateria_soc") };
+    const [main, hourly, pmain, phour, w7, fine, pw] = await Promise.all([
       stats(h, all, R.a, R.b, q),
       R.per === "hour" ? null : stats(h, [...P.imp, ...(P.old.imp ? [P.old.imp] : [])], R.a, R.b, "hour"),
       st.cmp ? stats(h, [...el, ...P.water], pr.a, pr.b, coarse) : null,
       st.cmp ? (coarse === "hour" ? null : stats(h, [...P.imp, ...(P.old.imp ? [P.old.imp] : [])], pr.a, pr.b, "hour")) : null,
       st.okres === "dzien" && P.water.length ? stats(h, P.water, new Date(R.a.getFullYear(), R.a.getMonth(), R.a.getDate() - 6), R.b, "day") : null,
       fineOk ? stats(h, devIds, R.a, R.b, "5minute").catch(() => null) : null,
+      stats(h, Object.values(pid).filter(Boolean), R.a, R.b, per2, "mean").catch(() => null),
     ]);
     const d = compute(P, R, main, hourly || main, st.okres);
     d.P = P; d.R = R; d.prev = st.cmp ? totals(P, pmain, phour || pmain) : null;
     if (w7) { const a7 = new Date(R.a.getFullYear(), R.a.getMonth(), R.a.getDate() - 6); d.w7 = { B: buckets(a7, R.b, "day"), v: into(w7, P.water, a7, "day", 7) }; }
     if (fine) { const FB = buckets(R.a, R.b, "5minute"); d.fine = { B: FB, by: Object.fromEntries(devIds.map(id => [id, into(fine, [id], R.a, "5minute", FB.length)])) }; if (!sum(Object.values(d.fine.by).map(sum))) d.fine = null; }
+    // wykres liniowy Prad: moce z czujnikow falownika (srednie), a gdy brak ich statystyk – z licznikow energii
+    { const PB = buckets(R.a, R.b, per2), n2 = PB.length, hrs = per2 === "5minute" ? 1 / 12 : per2 === "hour" ? 1 : 24, m = k => pid[k] ? means(pw, pid[k], R.a, per2, n2) : new Array(n2).fill(null);
+      const kw = a => { const mx = Math.max(0, ...a.map(v => Math.abs(v || 0))); return mx > 60 ? a.map(v => v == null ? null : v / 1000) : a; };   // czujnik bez klasy "moc" zostaje w W
+      const L = { B: PB, per: per2, grid: kw(m("grid")), dom: kw(m("dom")), pv: kw(m("pv")), soc: m("soc"), src: "moc" };
+      if (!L.grid.some(v => v != null)) { const e2 = per2 === q ? main : await stats(h, el, R.a, R.b, per2).catch(() => null), g = k => fill(catRows(e2, P, k), R.a, per2, n2);
+        const im = g("imp"), ex = g("exp"), pv2 = g("pv"), ch = g("chg"), di = g("dis");
+        L.grid = cut(im.map((v, i) => (v - ex[i]) / hrs), PB); L.dom = cut(im.map((v, i) => Math.max(0, v + pv2[i] + di[i] - ex[i] - ch[i]) / hrs), PB); L.pv = cut(pv2.map(v => v / hrs), PB); L.src = "liczniki"; }
+      d.pw = L; }
     st.d = d;
   })().catch(e => { st.d = { err: e?.message || String(e) }; console.error("[EMS] energia", e); })
     .finally(() => { st.busy = false; st.key = key; st.at = Date.now(); c.render(true); });
@@ -193,6 +208,34 @@ function stack(id, labs, longs, ser, { h = 150, unit = "kWh", dec = 2, zone = nu
     ${zone ? `<div class="eg-zone">${zone.map(z => `<i style="background:${z ? C.tania : "#3b4b5c"}"></i>`).join("")}</div>` : ""}
     <div class="eg-labs">${labs.map((l, i) => `<span>${i % step === 0 ? esc(l) : ""}</span>`).join("")}</div></div></div>${info}`;
 }
+// duzy wykres liniowy: ser = [{ key, name, c, v: [..null], axis: "soc"?, fill?, w?, sub?, tv: v => tekst, nm?: v => nazwa w dymku }]
+// SOC rysowany od linii zera (0 % na zerze, 100 % na gorze). Dymek obsluguje bind() bez przerysowania (dane w CH).
+const CH = {};
+function lines(id, B, tl, xl, ser, { h = 320, zone = null, sort = false, min = 0, unit = "kW" } = {}) {
+  const n = B.length, Wd = Math.max(1, n - 1), vis = ser.filter(s => !st.off[id + ":" + s.key]), pwr = vis.filter(s => s.axis !== "soc");
+  let mxp = 0, mxn = 0; for (const s of pwr) for (const v of s.v) if (v != null) { if (v > mxp) mxp = v; if (-v > mxn) mxn = -v; }
+  const top = nice(mxp > 0 ? mxp : 1), stp = top / 4, low = mxn > 0.02 * top ? -Math.ceil(mxn / stp) * stp : 0, span = top - low;
+  const y = v => (top - v) / span * 100, yf = s => s.axis === "soc" ? (p => y(p / 100 * top)) : y, dec = stp < 1 ? 2 : stp < 2.5 ? 1 : stp % 1 ? 1 : 0;
+  const path = s => { let d = "", on = false; const f = yf(s); s.v.forEach((v, i) => { if (v == null) { on = false; return; } d += `${on ? "L" : "M"}${i} ${f(v).toFixed(2)}`; on = true; }); return d; };
+  let g = "";
+  for (const s of vis) { const d = path(s); if (!d) continue;
+    if (s.fill) g += d.split("M").filter(Boolean).map(q => { const pt = q.split("L"), x0 = pt[0].split(" ")[0], x1 = pt[pt.length - 1].split(" ")[0]; return `<path d="M${q}L${x1} ${y(0).toFixed(2)}L${x0} ${y(0).toFixed(2)}Z" fill="${s.c}" fill-opacity=".2" stroke="none"/>`; }).join("");
+    g += `<path d="${d}" fill="none" stroke="${s.c}" stroke-width="11" stroke-opacity=".1" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="${s.c}" stroke-width="6" stroke-opacity=".2" stroke-linejoin="round"/>`; }
+  for (const s of vis) { const d = path(s); if (d) g += `<path d="${d}" fill="none" stroke="${s.c}" stroke-width="${s.w || 2.2}" stroke-linejoin="round"/>`; }
+  let ax = "", gl = ""; for (let v = top; v >= low - 1e-9; v -= stp) { ax += `<span style="top:${y(v).toFixed(2)}%">${fmt(v, dec)}</span>`; gl += `<i class="eg-gl${Math.abs(v) < 1e-9 ? " z" : ""}" style="top:${y(v).toFixed(2)}%"></i>`; }
+  const hasSoc = vis.some(s => s.axis === "soc"), m = Math.min(n + 1, ui.mob ? 5 : 9), xs = [], t0 = +B[0], t1 = +B[n - 1] + (n > 1 ? B[1] - B[0] : 0); for (let k = 0; k < m; k++) xs.push(xl(new Date(t0 + k / Math.max(1, m - 1) * (t1 - t0))));   // podpisy rowno co kawalek osi (dzien: co 3 h)
+  CH[id] = { n, B, tl, vis, sort, min };
+  return `<div class="eg-lcw"><div class="eg-lax" style="height:${h}px">${ax}<em>${unit}</em></div><div class="eg-pl">
+    <div class="eg-lc" data-eg-lc="${id}" style="height:${h}px">${gl}${low < 0 ? `<b class="eg-side" style="top:6px">pobór z sieci nad zerem</b><b class="eg-side" style="bottom:6px">oddawanie do sieci pod zerem</b>` : ""}
+      <svg viewBox="0 0 ${Wd} 100" preserveAspectRatio="none" aria-hidden="true">${g}</svg><i class="eg-cur"></i><div class="eg-tipb"></div></div>
+    ${zone ? `<div class="eg-zone">${zone.map(z => `<i style="background:${z ? C.tania : "#3b4b5c"}"></i>`).join("")}</div>` : ""}
+    <div class="eg-xl">${xs.map(t => `<span>${esc(t)}</span>`).join("")}</div></div>
+    ${hasSoc ? `<div class="eg-lax r" style="height:${h}px"><span style="top:0%">100%</span><span style="top:${y(top / 2).toFixed(2)}%">50%</span><span style="top:${y(0).toFixed(2)}%">0%</span></div>` : ""}</div>
+    <div class="eg-lgs">${ser.map(s => `<button class="eg-lgb ${st.off[id + ":" + s.key] ? "off" : ""}" data-eg-tg="${esc(id + ":" + s.key)}"><i style="background:${s.c}"></i>${s.name}${s.sub ? ` <span class="eg-mut">${s.sub}</span>` : ""}</button>`).join("")}</div>`;
+}
+const tlOf = (per, okres) => x => per === "day" ? x.toLocaleDateString("pl-PL", { weekday: "short", day: "numeric", month: "long" }) : per === "month" ? `${MIESL[x.getMonth()]} ${x.getFullYear()}` : okres === "dzien" ? hm(x) : `${WD[x.getDay()]} ${dm(x)} ${hm(x)}`;
+const xlOf = (per, okres) => x => per === "month" ? MIES[x.getMonth()] : okres === "dzien" ? hm(x) : okres === "tydz" ? `${WD[x.getDay()]} ${x.getDate()}` : dm(x);
+const pwTxt = v => Math.abs(v) < 1 ? fmt(Math.abs(v) * 1000, 0, "W") : fmt(Math.abs(v), 2, "kW");
 // maly wykres pracy jednego urzadzenia (wlasna skala): pole schodkowe, klik = wartosc z tego miejsca
 function spark(key, v, c, tipf) {
   const n = v.length, mx = Math.max(...v, 0), sel = st.sel[key];
@@ -227,13 +270,18 @@ function tiles(d) {
   ].join("")}</div>`;
 }
 function prad(d) {
-  const T = d.T, labs = d.B.map(x => blab(x, d.okres)), longs = d.B.map(x => blong(x, d.okres)), pc = v => T.home > 0 ? v / T.home * 100 : 0;
-  const ser = [{ name: "sieć tania", c: C.tania, v: d.sTa }, { name: "sieć droga", c: C.droga, v: d.sDr }, { name: "bateria", c: C.bat, v: d.sBat }, { name: "PV", c: C.pv, v: d.sPv }];
+  const T = d.T, pc = v => T.home > 0 ? v / T.home * 100 : 0;
+  const L = d.pw, lser = [
+    { key: "grid", name: "Sieć", c: LC.grid, v: L.grid, fill: true, tv: pwTxt, nm: v => v < -0.02 ? "Sieć, oddaje" : "Sieć, pobór", sub: `pobór ${fmt(T.imp, 1)} · oddane ${fmt(T.exp, 1)} kWh` },
+    { key: "soc", name: "SOC baterii", c: LC.soc, v: L.soc, axis: "soc", w: 2, tv: v => fmt(v, 0) + " %" },
+    { key: "dom", name: "Dom", c: LC.dom, v: L.dom, fill: true, w: 1.8, tv: pwTxt, sub: fmt(T.home, 1, "kWh") },
+    { key: "pv", name: "PV", c: LC.pv, v: L.pv, w: 1.8, tv: pwTxt, sub: fmt(T.pv, 1, "kWh") },
+  ].filter(x => x.v.some(v => v != null));
   const parts = [[C.tania, "Sieć tania", T.sTa], [C.droga, "Sieć droga", T.sDr], [C.bat, "Bateria", T.sBat], [C.pv, "PV", T.sPv]].filter(x => x[2] > 0.005);
-  return `<section class="box" id="eg-prad"><h2 class="eg-h">Prąd</h2><p class="eg-p">Skąd dom brał prąd i ile to kosztowało w G12 (${fmt(G12_ZL.cheap, 2)} / ${fmt(G12_ZL.expensive, 2)} zł za kWh).</p>
-    <div class="eg-2"><div class="eg-w3"><div class="eg-sh">Zużycie domu wg źródła <span class="eg-mut">kWh na ${d.per === "hour" ? "godzinę" : d.per === "day" ? "dzień" : "miesiąc"}</span></div>
-      ${stack("prad", labs, longs, ser, { zone: d.per === "hour" ? d.B.map(x => cheapAt(x)) : null })}
-      ${leg([[C.tania, "Sieć, tania strefa"], [C.droga, "Sieć, droga strefa"], [C.bat, "Bateria"], [C.pv, "PV"]])}${d.per === "hour" ? `<div class="eg-mut eg-sm">Pasek pod wykresem: strefa G12 (niebieska tania, szara droga).</div>` : ""}</div>
+  return `<section class="box" id="eg-prad"><h2 class="eg-h">Prąd</h2><p class="eg-p">Co działo się z prądem w czasie, skąd dom go brał i ile to kosztowało w G12 (${fmt(G12_ZL.cheap, 2)} / ${fmt(G12_ZL.expensive, 2)} zł za kWh).</p>
+    <div class="eg-2"><div class="eg-w3"><div class="eg-sh">Moc w czasie <span class="eg-mut">${L.per === "5minute" ? "co 5 minut" : L.per === "hour" ? "średnie godzinowe" : "średnie dzienne"}${L.src === "liczniki" ? " (z liczników energii)" : ""}</span></div>
+      ${lines("prad", L.B, tlOf(L.per, d.okres), xlOf(L.per, d.okres), lser, { zone: d.okres === "dzien" ? Array.from({ length: 24 }, (_, hh) => cheapAt(new Date(+d.R.a + hh * H))) : null })}
+      <div class="eg-mut eg-sm" style="margin-top:8px">Sieć: pobór nad zerem, oddawanie pod zerem. SOC liczony od linii zera (skala po prawej). Najedź albo dotknij wykresu, żeby zobaczyć wartości. Klik w nazwę chowa linię.${d.okres === "dzien" ? " Pasek pod wykresem: strefa G12 (niebieska tania, szara droga)." : ""}</div></div>
     <div class="eg-w2"><div class="eg-sh">Z czego żył dom <span class="eg-mut">${fmt(T.home, 1, "kWh")}</span></div>
       <div class="eg-split">${parts.map(x => `<i style="width:${pc(x[2]).toFixed(1)}%;background:${x[0]}" title="${x[1]} ${fmt(x[2], 1, "kWh")}"></i>`).join("")}</div>
       <div class="eg-leg">${parts.map(x => `<span><i style="background:${x[0]}"></i>${x[1]} ${fmt(pc(x[2]), 0)}%</span>`).join("")}</div>
@@ -262,8 +310,13 @@ function urz(d, c) {
   const tipF = v => i => `${hm(F.B[i])} · ${fmt(v[i] * 12000, 0, "W")}`;
   const cards = on.map(x => { const fv = F?.by[x.id], useF = fv && sum(fv) > 0; return card("d:" + x.id, nm(x), x.tot, x.c, useF ? fv : x.arr, useF ? tipF(fv) : tipB(x.arr), yearLine(x.id), x.parent); }).join("")
     + card("d:__rest", "Reszta niezmierzona", d.T.rest, C.grey, d.restArr, tipB(d.restArr), `<div class="eg-yr eg-mut">dom minus suma liczników</div>`, false);
+  const big = { B: F ? F.B : d.B, per: F ? "5minute" : d.per, unit: F || d.per === "hour" ? "kW" : "kWh",
+    ser: on.map(x => { const fv = F?.by[x.id], v = cut(F ? (fv || []).map(q => q * 12) : x.arr, F ? F.B : d.B); return { key: x.id, name: nm(x), c: x.c, v, sub: fmt(x.tot, x.tot < 10 ? 2 : 1, "kWh"), tv: F || d.per === "hour" ? pwTxt : (q => fmt(q, 2, "kWh")) }; }) };
   const ends = d.n ? [blab(d.B[0], d.okres), blab(d.B[Math.floor(d.n / 2)], d.okres), blab(d.B[d.n - 1], d.okres)] : [];
   return `<section class="box" id="eg-urz"><h2 class="eg-h">Urządzenia</h2><p class="eg-p">Od największego zużycia. Wykresik: praca w wybranym okresie (${F ? "co 5 minut" : d.per === "hour" ? "co godzinę" : d.per === "day" ? "dzień po dniu" : "miesiąc po miesiącu"}, od ${esc(ends[0] || "")} do ${esc(ends[2] || "")}), każdy we własnej skali. Linijka „Rok”: ostatnie 12 miesięcy, wartość wg stawek G12.</p>
+    <div class="eg-sh">Praca urządzeń w czasie <span class="eg-mut">${F ? "moc co 5 minut" : d.per === "hour" ? "średnia moc w godzinie" : d.per === "day" ? "kWh na dzień" : "kWh na miesiąc"}, wspólna skala</span></div>
+    ${lines("urz", big.B, tlOf(big.per, d.okres), xlOf(big.per, d.okres), big.ser, { sort: true, min: 0.004, unit: big.unit, zone: d.okres === "dzien" ? Array.from({ length: 24 }, (_, hh) => cheapAt(new Date(+d.R.a + hh * H))) : null })}
+    <div class="eg-mut eg-sm" style="margin:8px 0 14px">Jedna linia na urządzenie. Najedź albo dotknij wykresu, żeby zobaczyć, co o tej porze ile ciągnęło. Klik w nazwę chowa linię (np. pompę, żeby było widać resztę).</div>
     <div class="eg-devs">${cards}</div>${off.length ? `<p class="eg-p" style="margin:12px 0 0">Bez zużycia w tym okresie: ${off.map(nm).join(", ")}.</p>` : ""}</section>`;
 }
 function woda(d, c) {
@@ -322,6 +375,15 @@ export function bind(c, r) {
   r.querySelector("[data-eg-reload]")?.addEventListener("click", () => { st.prefsAt = 0; st.histAt = 0; st.yearAt = 0; st.key = ""; re(); });
   r.querySelectorAll("[data-eg-go]").forEach(b => b.onclick = () => r.getElementById("eg-" + b.dataset.egGo)?.scrollIntoView({ behavior: "smooth", block: "start" }));
   r.querySelectorAll("[data-eg-pt]").forEach(b => b.onclick = () => { const [id, i] = b.dataset.egPt.split(":"); st.sel[id] = st.sel[id] === +i ? null : +i; c.render(true); });
+  r.querySelectorAll("[data-eg-tg]").forEach(b => b.onclick = () => { const k = b.dataset.egTg; st.off[k] = !st.off[k]; c.render(true); });
+  r.querySelectorAll("[data-eg-lc]").forEach(el => { const cu = el.querySelector(".eg-cur"), tp = el.querySelector(".eg-tipb");
+    const hide = () => { cu.style.display = tp.style.display = "none"; };
+    const mv = e => { const D = CH[el.dataset.egLc]; if (!D || D.n < 1) return; const box = el.getBoundingClientRect(), i = Math.max(0, Math.min(D.n - 1, Math.round((e.clientX - box.left) / box.width * (D.n - 1)))), pct = D.n > 1 ? i / (D.n - 1) * 100 : 0;
+      let rows = D.vis.map(s => ({ s, v: s.v[i] })).filter(x => x.v != null && Math.abs(x.v) >= D.min); if (D.sort) rows.sort((a, b) => b.v - a.v);
+      cu.style.left = pct + "%"; cu.style.display = "block";
+      tp.innerHTML = `<b>${esc(D.tl(D.B[i]))}</b>` + (rows.length ? rows.map(x => `<div><span><i class="eg-dot" style="background:${x.s.c}"></i>${x.s.nm ? x.s.nm(x.v) : x.s.name}</span><b>${x.s.tv(x.v)}</b></div>`).join("") : `<div><span class="eg-mut">brak danych</span></div>`);
+      tp.style.left = pct > 55 ? "auto" : `calc(${pct}% + 12px)`; tp.style.right = pct > 55 ? `calc(${100 - pct}% + 12px)` : "auto"; tp.style.display = "block"; };
+    el.onpointermove = mv; el.onpointerdown = mv; el.onpointerleave = hide; });
   r.querySelectorAll("[data-eg-sp]").forEach(b => b.onclick = e => { const n = +b.dataset.n, box = b.getBoundingClientRect(), i = Math.max(0, Math.min(n - 1, Math.floor((e.clientX - box.left) / box.width * n))), k = b.dataset.egSp; st.sel[k] = st.sel[k] === i ? null : i; c.render(true); });
   r.querySelectorAll("[data-eg-mies]").forEach(b => b.onclick = () => { const m = new Date(+b.dataset.egMies); st.okres = "mies"; st.ref = new Date(m.getFullYear(), m.getMonth() + 1, 0); re(); r.querySelector(".eg-bar")?.scrollIntoView({ block: "start" }); });
 }
@@ -347,6 +409,13 @@ const CSS = `
 .eg-cols{display:flex;gap:3px;align-items:stretch;border-bottom:1px solid #1f3d5c;background:linear-gradient(#1f3d5c,#1f3d5c) 0 50%/100% 1px no-repeat,linear-gradient(#1f3d5c,#1f3d5c) 0 0/100% 1px no-repeat}
 .eg-col{all:unset;box-sizing:border-box;cursor:pointer;flex:1 1 0;min-width:0;display:flex;flex-direction:column-reverse;border-radius:3px 3px 0 0}.eg-col i{display:block;flex:none}.eg-col i:last-child{border-radius:3px 3px 0 0}.eg-col:hover{background:#ffffff0d}.eg-col.on{background:#ffffff1c;box-shadow:0 0 0 1px #9fd0ff}
 .eg-zone,.eg-labs{display:flex;gap:3px}.eg-zone{margin-top:4px}.eg-zone i{flex:1 1 0;height:5px;border-radius:2px}.eg-labs{margin-top:3px;font-size:11px;color:#8fa6bd}.eg-labs span{flex:1 1 0;min-width:0;white-space:nowrap;overflow:visible}
+.eg-lcw{display:flex;gap:6px;margin-top:20px}.eg-lax{position:relative;flex:none;width:34px;font-size:11px;color:#8fa6bd}.eg-lax span{position:absolute;right:0;transform:translateY(-50%);white-space:nowrap}.eg-lax em{position:absolute;right:0;top:-16px;font-style:normal}.eg-lax.r{color:#a78bfa}.eg-lax.r span{right:auto;left:0}
+.eg-lc{position:relative;cursor:crosshair;touch-action:pan-y}.eg-lc svg{position:absolute;inset:0;width:100%;height:100%;display:block;overflow:visible}.eg-lc path{vector-effect:non-scaling-stroke}
+.eg-gl{position:absolute;left:0;right:0;height:1px;background:#1f3d5c}.eg-gl.z{height:2px;margin-top:-1px;background:#5b7a99}.eg-side{position:absolute;left:8px;font-size:11.5px;font-weight:400;color:#ffb3ba}
+.eg-cur{position:absolute;top:0;bottom:0;width:1px;background:#ffffff8c;pointer-events:none;display:none}
+.eg-tipb{position:absolute;top:8px;min-width:190px;background:#0b1a2bf2;border:1px solid #3a8dff;border-radius:10px;padding:9px 11px;font-size:13px;color:#e8eef5;pointer-events:none;display:none;box-shadow:0 6px 20px #0008;z-index:2}.eg-tipb div{display:flex;justify-content:space-between;gap:14px;padding:1px 0}.eg-tipb .eg-dot{width:9px;height:9px;margin-right:6px;box-shadow:none}
+.eg-xl{display:flex;justify-content:space-between;margin-top:3px;font-size:11px;color:#8fa6bd}
+.eg-lgs{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.eg-lgb{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;gap:7px;min-height:40px;padding:6px 12px;border-radius:20px;border:1px solid #1d3a54;background:#0c1f30;font-size:13px;color:#e8eef5}.eg-lgb.off{opacity:.4}.eg-lgb i{display:inline-block;width:16px;height:4px;border-radius:2px}.eg-lgb:focus-visible{outline:2px solid #9fd0ff}
 .eg-info{font-size:13px;color:#e2e8f0;margin-top:8px;min-height:18px}.eg-info .eg-dot{margin:0 5px 0 2px;width:8px;height:8px}
 .eg-leg{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:#e2e8f0;margin-top:8px}.eg-leg i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
 .eg-split{display:flex;height:22px;border-radius:7px;overflow:hidden;gap:2px}.eg-split i{display:block}
