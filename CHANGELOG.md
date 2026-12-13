@@ -1,5 +1,14 @@
 # Zmiany EMS
 
+## 0.6.74
+- **Energia – Miesiąc = miesiąc kalendarzowy**: przycisk „Miesiąc” pokazuje bieżący miesiąc od 1. do dziś (np. „Grudzień 2026 (do 13.12)”), a nie ostatnie 30 dni. Strzałki przesuwają o cały miesiąc kalendarzowy.
+- **Energia – nowy przycisk „<miesiąc> – poprzedni miesiąc”** w pasku okresu: jednym klikiem cały poprzedni miesiąc.
+- **Porównanie w bieżącym miesiącu**: z tymi samymi dniami poprzedniego miesiąca (np. 1–13 grudnia z 1–13 listopada, do tej samej godziny). Pełny miesiąc porównywany z całym poprzednim.
+- **Historia**: kliknięcie w miesiąc pokazuje cały ten miesiąc (było: jego ostatnie 30 dni).
+- **Woda** liczy dokładnie ten sam okres (suma, średnia na dzień, wykres, podział na urządzenia), więc też działa miesiącami kalendarzowymi i z przyciskiem poprzedniego miesiąca.
+- **Poprawka**: przyciski Dzień / Tydzień / Miesiąc / Rok zawsze wracają do dziś. Wcześniej po kliknięciu miesiąca w Historii (np. stycznia) przycisk „Miesiąc” dalej pokazywał tamten miesiąc.
+- Tydzień (ostatnie 7 dni) i Rok (ostatnie 12 miesięcy) bez zmian.
+
 ## 0.6.73
 - **Przegląd – Profil mocy**:
   - **SOC liczony od linii zera** – 0 % na zerze, 100 % na górze wykresu (wcześniej 0 % było na samym dole, a 50 % na zerze),

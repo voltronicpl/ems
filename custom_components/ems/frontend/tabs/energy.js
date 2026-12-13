@@ -7,7 +7,8 @@ export const title = "Energia";
 
 const st = { okres: "dzien", ref: null, cmp: true, prefs: null, prefsAt: 0, d: null, key: "", busy: false, at: 0, hist: null, histAt: 0, histBusy: false, year: null, yearAt: 0, yearBusy: false, sel: {}, off: {} };
 const OKR = { dzien: "Dzień", tydz: "Tydzień", mies: "Miesiąc", rok: "Rok" };
-const PREV = { dzien: "poprzednim dniem", tydz: "poprzednimi 7 dniami", mies: "poprzednimi 30 dniami", rok: "poprzednim rokiem" };
+const PREV = { dzien: "poprzednim dniem", tydz: "poprzednimi 7 dniami", mies: "poprzednim miesiącem", rok: "poprzednim rokiem" };
+const PREVM = "tymi samymi dniami poprzedniego miesiąca";   // v0.6.74: biezacy (niepelny) miesiac
 const MIES = ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"];
 const MIESL = ["Styczeń", "Luty", "Marzec", "Kwiecień", "Maj", "Czerwiec", "Lipiec", "Sierpień", "Wrzesień", "Październik", "Listopad", "Grudzień"];
 const WD = ["nd", "pn", "wt", "śr", "cz", "pt", "so"];
@@ -16,21 +17,30 @@ const C = { tania: "#4f9bff", droga: "#ff7a45", bat: "#3ee07a", pv: "#facc15", e
 const PAL = ["#ff7a45", "#38d6e0", "#facc15", "#4f9bff", "#3ee07a", "#c4b5fd", "#f472b6", "#fb923c", "#a3e635", "#22d3ee", "#e879f9", "#fda4af"];
 const H = 3600000, M5 = 300000, CATS = ["imp", "exp", "pv", "chg", "dis"];
 
-// ---- okresy: liczone wstecz od dnia odniesienia (domyslnie dzis) ----
+// ---- okresy: Dzien / Tydzien / Rok liczone wstecz od dnia odniesienia (domyslnie dzis), Miesiac = miesiac kalendarzowy (v0.6.74) ----
 const sod = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const refDay = () => { const t = sod(new Date()), r = st.ref ? sod(st.ref) : t; return r > t ? t : r; };
 export function range(okres, ref) {
   const y = ref.getFullYear(), m = ref.getMonth(), d = ref.getDate();
   if (okres === "dzien") return { a: new Date(y, m, d), b: new Date(y, m, d + 1), per: "hour" };
   if (okres === "tydz") return { a: new Date(y, m, d - 6), b: new Date(y, m, d + 1), per: "day" };
-  if (okres === "mies") return { a: new Date(y, m, d - 29), b: new Date(y, m, d + 1), per: "day" };
+  if (okres === "mies") return { a: new Date(y, m, 1), b: new Date(y, m + 1, 1), per: "day" };
   return { a: new Date(y, m - 11, 1), b: new Date(y, m + 1, 1), per: "month" };
+}
+const live = R => +R.b > Date.now();          // okres obejmuje dzis (niepelny)
+// okres porownania: biezacy miesiac -> te same dni (ten sam czas od 1.) poprzedniego miesiaca; reszta -> caly poprzedni okres
+export function prevRange(okres, ref, R, now = Date.now()) {
+  if (okres === "mies") {
+    const a = new Date(R.a.getFullYear(), R.a.getMonth() - 1, 1), b = new Date(R.a.getFullYear(), R.a.getMonth(), 1);
+    return +R.b > now ? { a, b: new Date(Math.min(+b, +a + (now - R.a))), per: "day", part: true } : { a, b, per: "day" };
+  }
+  return range(okres, shift(okres, ref, -1));
 }
 function shift(okres, ref, k) {
   const y = ref.getFullYear(), m = ref.getMonth(), d = ref.getDate();
   if (okres === "dzien") return new Date(y, m, d + k);
   if (okres === "tydz") return new Date(y, m, d + 7 * k);
-  if (okres === "mies") return new Date(y, m, d + 30 * k);
+  if (okres === "mies") return new Date(y, m + k, 1);
   return new Date(y + k, m, Math.min(d, 28));
 }
 function buckets(a, b, per) {
@@ -47,6 +57,7 @@ function label(okres, r) {
   const a = r.a, e = new Date(r.b - 1);
   if (okres === "dzien") return a.toLocaleDateString("pl-PL", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   if (okres === "rok") return `${MIES[a.getMonth()]} ${a.getFullYear()} – ${MIES[e.getMonth()]} ${e.getFullYear()}`;
+  if (okres === "mies") return `${MIESL[a.getMonth()]} ${a.getFullYear()}${live(r) ? ` (do ${dm(sod(new Date()))})` : ""}`;
   return `${dm(a)} – ${dm(e)}.${e.getFullYear()}`;
 }
 const hm = x => `${x.getHours()}:${String(x.getMinutes()).padStart(2, "0")}`;
@@ -142,7 +153,7 @@ function load(c) {
   st.busy = true;
   (async () => {
     const P = await prefs(c), h = c.hass, el = elIds(P), devIds = P.dev.map(d => d.id), all = [...el, ...P.water, ...devIds, ...P.wdev.map(d => d.id)];
-    const pr = range(st.okres, shift(st.okres, ref, -1)), coarse = st.okres === "dzien" ? "hour" : "day", q = R.per === "month" ? "day" : R.per;   // rok: pytamy dziennie (sklejanie starego licznika co do dnia), kubelki miesieczne
+    const pr = prevRange(st.okres, ref, R), coarse = st.okres === "dzien" || pr.part ? "hour" : "day", q = R.per === "month" ? "day" : R.per;   // rok: pytamy dziennie (sklejanie starego licznika co do dnia), kubelki miesieczne
     const recent = st.okres === "dzien" && Date.now() - R.a < 9 * 86400000, fineOk = recent && devIds.length;       // HA trzyma 5-minutowe ok. 10 dni
     const per2 = st.okres === "dzien" ? (recent ? "5minute" : "hour") : st.okres === "rok" ? "day" : "hour";     // rozdzielczosc wykresu liniowego Prad
     const pid = { grid: c.e("siec_moc_suma"), dom: c.e("obciazenie_moc_suma"), pv: c.e("pv_moc_suma"), soc: c.e("bateria_soc") };
@@ -250,10 +261,12 @@ function delta(cur, prev, dec, unit) { if (!st.cmp || prev == null) return ""; i
 const tile = (c, lab, val, unit, sub) => `<div class="eg-tile"><div class="eg-tl">${dot(c)}${lab}</div><div class="eg-tv">${val} <span>${unit}</span></div><div class="eg-ts">${sub || "&nbsp;"}</div></div>`;
 
 function bar(c) {
-  const ref = refDay(), R = range(st.okres, ref), next = ref >= sod(new Date());
-  return `<div class="eg-bar"><div class="eg-seg">${Object.entries(OKR).map(([k, v]) => `<button class="${k === st.okres ? "on" : ""}" data-eg-okr="${k}">${v}</button>`).join("")}</div>
+  const ref = refDay(), R = range(st.okres, ref), next = live(R), t = new Date(), pm = new Date(t.getFullYear(), t.getMonth() - 1, 1);
+  const pmOn = st.okres === "mies" && +R.a === +pm;
+  return `<div class="eg-bar"><div class="eg-seg">${Object.entries(OKR).map(([k, v]) => `<button class="${k === st.okres && !(k === "mies" && pmOn) ? "on" : ""}" data-eg-okr="${k}">${v}</button>`).join("")}</div>
+    <button class="eg-btn ${pmOn ? "on" : ""}" data-eg-pm>${MIESL[pm.getMonth()]} – poprzedni miesiąc</button>
     <div class="eg-nav"><button data-eg-nav="-1" aria-label="Wcześniej">‹</button><b>${esc(label(st.okres, R))}</b><button data-eg-nav="1" aria-label="Później" ${next ? "disabled" : ""}>›</button></div>
-    <button class="eg-btn ${st.cmp ? "on" : ""}" data-eg-cmp>${st.cmp ? "✓ " : ""}Porównaj z ${PREV[st.okres]}</button>
+    <button class="eg-btn ${st.cmp ? "on" : ""}" data-eg-cmp>${st.cmp ? "✓ " : ""}Porównaj z ${st.okres === "mies" && live(R) ? PREVM : PREV[st.okres]}</button>
     <button class="eg-btn" data-eg-reload>${st.busy ? "Ładuję…" : "↻ Odśwież"}</button>
     <div class="eg-chips">${[["prad", "Prąd"], ["urz", "Urządzenia"], ["woda", "Woda"], ["teraz", "Teraz"], ["hist", "Historia"]].map(([k, v]) => `<button data-eg-go="${k}">${v}</button>`).join("")}</div></div>`;
 }
@@ -354,7 +367,7 @@ function hist(c) {
       ${years.map(y => { const rs = h.filter(r => r.m.getFullYear() === y), s = k => sum(rs.map(r => r[k]));
         return `<div class="eg-tr eg-ys"><span>Razem ${y}</span>${cells({ home: s("home"), imp: s("imp"), pv: s("pv"), exp: s("exp"), water: s("water"), koszt: s("koszt") })}</div>` + rs.map(r => `<button class="eg-tr" data-eg-mies="${+r.m}"><span>${MIESL[r.m.getMonth()]} ${y}</span>${cells(r)}</button>`).join(""); }).join("")}</div></div>`;
   }
-  return `<section class="box" id="eg-hist"><h2 class="eg-h">Historia</h2><p class="eg-p">Wszystkie miesiące, jakie Home Assistant ma w statystykach${st.prefs && Object.keys(st.prefs.old).length ? " (starsze z liczników z Ustawienia → Historia do nauki)" : ""}. Kliknięcie w miesiąc pokazuje jego ostatnie 30 dni u góry.</p>${body}</section>`;
+  return `<section class="box" id="eg-hist"><h2 class="eg-h">Historia</h2><p class="eg-p">Wszystkie miesiące, jakie Home Assistant ma w statystykach${st.prefs && Object.keys(st.prefs.old).length ? " (starsze z liczników z Ustawienia → Historia do nauki)" : ""}. Kliknięcie w miesiąc pokazuje cały ten miesiąc u góry.</p>${body}</section>`;
 }
 
 export function render(c) {
@@ -369,7 +382,8 @@ export function render(c) {
 }
 export function bind(c, r) {
   const re = () => { st.at = 0; st.sel = {}; c.render(true); };
-  r.querySelectorAll("[data-eg-okr]").forEach(b => b.onclick = () => { st.okres = b.dataset.egOkr; re(); });
+  r.querySelectorAll("[data-eg-okr]").forEach(b => b.onclick = () => { st.okres = b.dataset.egOkr; st.ref = null; re(); });   // v0.6.74: zawsze od dzis (biezacy miesiac)
+  r.querySelector("[data-eg-pm]")?.addEventListener("click", () => { const t = new Date(); st.okres = "mies"; st.ref = new Date(t.getFullYear(), t.getMonth() - 1, 1); re(); });
   r.querySelectorAll("[data-eg-nav]").forEach(b => b.onclick = () => { st.ref = shift(st.okres, refDay(), +b.dataset.egNav); re(); });
   r.querySelector("[data-eg-cmp]")?.addEventListener("click", () => { st.cmp = !st.cmp; re(); });
   r.querySelector("[data-eg-reload]")?.addEventListener("click", () => { st.prefsAt = 0; st.histAt = 0; st.yearAt = 0; st.key = ""; re(); });
@@ -385,7 +399,7 @@ export function bind(c, r) {
       tp.style.left = pct > 55 ? "auto" : `calc(${pct}% + 12px)`; tp.style.right = pct > 55 ? `calc(${100 - pct}% + 12px)` : "auto"; tp.style.display = "block"; };
     el.onpointermove = mv; el.onpointerdown = mv; el.onpointerleave = hide; });
   r.querySelectorAll("[data-eg-sp]").forEach(b => b.onclick = e => { const n = +b.dataset.n, box = b.getBoundingClientRect(), i = Math.max(0, Math.min(n - 1, Math.floor((e.clientX - box.left) / box.width * n))), k = b.dataset.egSp; st.sel[k] = st.sel[k] === i ? null : i; c.render(true); });
-  r.querySelectorAll("[data-eg-mies]").forEach(b => b.onclick = () => { const m = new Date(+b.dataset.egMies); st.okres = "mies"; st.ref = new Date(m.getFullYear(), m.getMonth() + 1, 0); re(); r.querySelector(".eg-bar")?.scrollIntoView({ block: "start" }); });
+  r.querySelectorAll("[data-eg-mies]").forEach(b => b.onclick = () => { const m = new Date(+b.dataset.egMies); st.okres = "mies"; st.ref = new Date(m.getFullYear(), m.getMonth(), 1); re(); r.querySelector(".eg-bar")?.scrollIntoView({ block: "start" }); });
 }
 
 const CSS = `
