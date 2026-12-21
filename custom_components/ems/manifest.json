@@ -1,7 +1,7 @@
 {
   "domain": "ems",
   "name": "EMS",
-  "version": "0.6.74",
+  "version": "0.6.75",
   "config_flow": true,
   "documentation": "https://github.com/voltronicpl/ems",
   "issue_tracker": "https://github.com/voltronicpl/ems/issues",

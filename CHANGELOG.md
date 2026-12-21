@@ -1,5 +1,12 @@
 # Zmiany EMS
 
+## 0.6.75
+- **Przegląd – wykresy starych dni**: Home Assistant kasuje dokładną historię po ok. 10 dniach, więc starsze dni miały puste wykresy. Teraz EMS bierze wtedy średnie godzinowe: z dataloggera, ze starego sniffera, a na końcu z liczników kWh (także ze starych encji z Ustawienia → Historia do nauki). Dotyczy Profilu mocy, wykresów PV i Dom, okna „Prognoza vs rzeczywistość” i kafli dnia w Planie. Dopisek „średnie godzinowe” albo „brak danych”.
+- **Przegląd – podsumowanie starego dnia**: SOC początek → koniec, min i max, szczyty PV i domu (najwyższa średnia godzinowa; „–” zamiast fałszywego „0,0 kW”). Sumy kWh uzupełniane też ze starego sniffera.
+- **Przegląd – kafle na obrazku** w podsumowaniu dnia: teksty w jednej linii, nie wychodzą z ramek.
+- **Energia – kalendarz** między strzałkami: Dzień = wybrany dzień, Tydzień = 7 dni do tej daty, Miesiąc = cały miesiąc, Rok = 12 miesięcy do miesiąca tej daty.
+- **Nagłówek – „ostatni odczyt”** pokazuje prawdziwy odczyt dataloggera (wcześniej: ostatnią zmianę SOC, więc przy stojącej baterii godzina stała w miejscu).
+
 ## 0.6.74
 - **Energia – Miesiąc = miesiąc kalendarzowy**: przycisk „Miesiąc” pokazuje bieżący miesiąc od 1. do dziś (np. „Grudzień 2026 (do 13.12)”), a nie ostatnie 30 dni. Strzałki przesuwają o cały miesiąc kalendarzowy.
 - **Energia – nowy przycisk „<miesiąc> – poprzedni miesiąc”** w pasku okresu: jednym klikiem cały poprzedni miesiąc.

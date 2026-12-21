@@ -2,7 +2,7 @@
 // prognoza (to, co sie jeszcze nie wydarzylo) linia przerywana; klik -> modal "Prognoza vs rzeczywistosc".
 import { fmt, esc, num } from "./core.js";
 import { ic } from "./icons.js";
-import { range, nowWindow, dayWindow } from "./minute.js";
+import { range, nowWindow, dayWindow, srcNote } from "./minute.js";
 import { slots, kw, dayData } from "./forecast.js";
 import { bands, MC } from "./manual.js";
 import { BUYSELL } from "./core.js";
@@ -170,7 +170,7 @@ export function accuracyModal(c) {
   const leadTab = acc.some(o => o.n) ? `<div class="h" style="margin:12px 0 6px"><span>Błąd wg wyprzedzenia prognozy (kWh na 15 min)</span></div><table class="tbl rt"><tr><th>Wyprzedzenie</th><th class="r">Prognoz</th><th class="r">Dom – śr. błąd</th><th class="r">Dom – odchylenie</th><th class="r">PV – śr. błąd</th></tr>
     ${BK.map((k, i) => { const o = acc[i]; return o.n ? `<tr><td class="hd">${k[2]}</td><td class="r" data-l="Prognoz">${o.n}</td><td class="r" data-l="Dom śr. błąd">${fmt(o.ld / o.n, 3)}</td><td class="r" data-l="Dom odchylenie">${e(o.bl / o.n)} <span class="lab">${o.bl > 0 ? "(zaniża)" : "(zawyża)"}</span></td><td class="r" data-l="PV śr. błąd">${fmt(o.pv / o.n, 3)}</td></tr>` : ""; }).join("")}</table>` : "";
   const today = st.day === new Date().toLocaleDateString("sv-SE");
-  return `<div class="mr-ov" data-pfclose><div class="mr-md" style="max-width:1100px"><div class="mr-hd"><b>Prognoza vs rzeczywistość</b><span><button class="btn" data-pfday="-1">◀</button><b style="align-self:center">${new Date(st.day + "T00:00").toLocaleDateString("pl-PL", { weekday: "short", day: "2-digit", month: "2-digit" })}</b><button class="btn" data-pfday="1" ${today ? "disabled" : ""}>▶</button><button class="btn" data-pfclose>✕</button></span></div>
+  return `<div class="mr-ov" data-pfclose><div class="mr-md" style="max-width:1100px"><div class="mr-hd"><b>Prognoza vs rzeczywistość<span class="ov-mut">${srcNote(dw.t0)}</span></b><span><button class="btn" data-pfday="-1">◀</button><b style="align-self:center">${new Date(st.day + "T00:00").toLocaleDateString("pl-PL", { weekday: "short", day: "2-digit", month: "2-digit" })}</b><button class="btn" data-pfday="1" ${today ? "disabled" : ""}>▶</button><button class="btn" data-pfclose>✕</button></span></div>
     <div class="mr-body">${!dd ? `<div class="ov-mut">Ładuję…</div>` : !anyFc ? `<div class="ov-mut">Brak zapisanych prognoz dla tego dnia (EMS zapisuje je od wersji 0.6.4, trzyma 14 dni).</div>` : ""}
       <svg viewBox="0 0 ${CW} ${CH}" width="100%">${ch}</svg>
       <div class="pf-legs" style="margin:4px 0 10px"><span class="pf-lg"><i style="background:#facc15"></i>PV</span><span class="pf-lg"><i style="background:#1e9bff"></i>Dom</span><span class="pf-dash">── fakt · ┄ prognoza (ostatnia przed godziną), kWh/h</span></div>

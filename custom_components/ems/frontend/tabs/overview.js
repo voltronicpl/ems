@@ -40,7 +40,9 @@ function pylon(grid, max) {
     <circle cx="1350" cy="43" r="6" fill="${lamp}" filter="url(#pylf)" class="${pc >= 0.95 ? "pyl-bl" : ""}"/></svg>
     <div class="sc-pl">${exp ? "⬆" : "⬇"} <b>${(a / 1000).toFixed(1).replace(".", ",")} kW</b> · ${Math.round(pc * 100)} %<svg viewBox="0 0 60 34" class="sc-g"><path d="M5 30 A25 25 0 0 1 55 30" fill="none" stroke="#ffffff22" stroke-width="6"/><path d="M5 30 A25 25 0 0 1 55 30" fill="none" stroke="${col}" stroke-width="6" stroke-dasharray="${t * 100} 100" pathLength="100"/><line x1="30" y1="30" x2="${(30 + 22 * Math.cos(ang)).toFixed(1)}" y2="${(30 - 22 * Math.sin(ang)).toFixed(1)}" stroke="#fff" stroke-width="2"/></svg></div>`;
 }
-const SC_CSS = `.hlr{cursor:pointer;transition:background .15s}.hlr:hover,.hlr.on{background:#1e9bff26 !important;box-shadow:inset 3px 0 0 #1e9bff}
+// v0.6.75: podsumowanie dnia – teksty w jednej linii, mieszcza sie w ramkach
+const SC_CSS = `.sc-day .sc-card{gap:.7cqw;padding:.8cqw}.sc-day .sc-tx,.sc-day .sc-top span{white-space:nowrap}.sc-day .sc-val{font-size:1.95cqw}.sc-day .sc-sub{font-size:1cqw}.sc-day .sc-gr .sc-val{font-size:1.5cqw}.sc-day .sc-gr .sc-sub{font-size:.85cqw}.sc-day .sc-top{font-size:1.05cqw;gap:1cqw}
+.hlr{cursor:pointer;transition:background .15s}.hlr:hover,.hlr.on{background:#1e9bff26 !important;box-shadow:inset 3px 0 0 #1e9bff}
 .sc-bat{position:absolute;pointer-events:none}.bbs{position:absolute;inset:9% 14% 7% 14%;display:flex;flex-direction:column-reverse;gap:5%}
 .bb{flex:1;border-radius:.2cqw;background:#0f2a1c;border:1px solid #1d4a31;opacity:.55;transition:all .4s}
 .bb.on{background:linear-gradient(90deg,#16c060,#3dff8f,#16c060);border-color:#5dffa3;opacity:.95;box-shadow:0 0 .4cqw #3dff8f,0 0 .9cqw #22e07a88}
@@ -57,7 +59,7 @@ const tile = (ic, cls, lab, val, sub, subc, t) => `<div class="ov-tile"><div cla
 
 import { profile, bindProfile, accuracyModal, PROFILE_CSS, HL } from "../profile.js";
 import { pwChart } from "../core.js";
-import { range, nowWindow, dayWindow } from "../minute.js";
+import { range, nowWindow, dayWindow, daySrc, srcNote } from "../minute.js";
 import { slots, cmpHead } from "../forecast.js";
 // Prognoza PV i zuzycia domu (teraz ±12 h): pomiar linia ciagla, prognoza przerywana – jak w Planie
 function fcRow(c, w0, lab = "teraz ±12 h") {
@@ -153,17 +155,18 @@ function dayView(c) {
   } else { const r = loadED(c, d); if (r?.err) err = r.err; x = r && !r.err ? r : null; }
   const meas = fut ? [] : range(c, w.t0, w.t1), socs = (fut ? sl.map(v => v.soc) : meas.map(r => r.soc)).filter(v => v != null);
   const soc0 = socs[0], soc1 = socs[socs.length - 1], smin = socs.length ? Math.min(...socs) : null, smax = socs.length ? Math.max(...socs) : null;
-  const pmax = k => meas.reduce((q, r) => Math.max(q, Math.abs(r[k] || 0)), 0);
+  const pmax = k => meas.reduce((q, r) => r[k] == null ? q : Math.max(q ?? 0, Math.abs(r[k])), null);
+  const note = fut ? "" : srcNote(w.t0), pk = daySrc(w.t0) === "godz" ? "szczyt godz." : "szczyt";
   const g = k => x ? x[k] : null, auto = x && x.pv > 0 ? Math.round(Math.max(x.pv - x.exp, 0) / x.pv * 100) : null;
   const card = (icn, cls, lab, val, sub, sub2) => `<div class="sc-ic ${cls}">${icn}</div><div class="sc-tx"><div class="sc-lab">${lab}</div><div class="sc-val">${val}</div>${sub ? `<div class="sc-sub">${sub}</div>` : ""}${sub2 ? `<div class="sc-sm">${sub2}</div>` : ""}</div>`;
   const pre = fut ? "Prognoza: " : "";
-  const scene = `<style>${FLOW_CSS}${MANUAL_CSS}${PROFILE_CSS}${SC_CSS}.ov-pp{position:relative}.ptip{position:absolute;top:4px;z-index:5;background:#0b1622f2;border:1px solid #2a4560;border-radius:8px;padding:6px 9px;font-size:12px;line-height:1.5;pointer-events:none;white-space:nowrap;box-shadow:0 0 12px #000a}.ptip i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px}.ov-pp svg{touch-action:pan-y}</style><div class="sc"><img src="${SCENE}" alt="Dom, PV, bateria i sieć">
+  const scene = `<style>${FLOW_CSS}${MANUAL_CSS}${PROFILE_CSS}${SC_CSS}.ov-pp{position:relative}.ptip{position:absolute;top:4px;z-index:5;background:#0b1622f2;border:1px solid #2a4560;border-radius:8px;padding:6px 9px;font-size:12px;line-height:1.5;pointer-events:none;white-space:nowrap;box-shadow:0 0 12px #000a}.ptip i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px}.ov-pp svg{touch-action:pan-y}</style><div class="sc sc-day"><img src="${SCENE}" alt="Dom, PV, bateria i sieć">
     ${batBars(soc1, 0)}
     ${box("top", `<span>${icR("calendar", 26)} ${new Date(d + "T00:00").toLocaleDateString("pl-PL", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" })}</span><i></i><span>${fut ? "Prognoza dnia" : "Podsumowanie dnia"}</span>`, "sc-top")}
-    ${box("pv", card(icR("sun", 34), "y", "PV", fmt(g("pv"), 1, "kWh"), fut ? "prognoza" : `szczyt ${fmt(pmax("pv"), 1, "kW")}`))}
+    ${box("pv", card(icR("sun", 34), "y", "PV", fmt(g("pv"), 1, "kWh"), fut ? "prognoza" : `${pk} ${fmt(pmax("pv"), 1, "kW")}`))}
     ${box("bat", card(icR("batteryBolt", 34), "g", "Bateria", soc1 == null ? "–" : `${fmt(soc0, 0)} → ${fmt(soc1, 0, "%")}`, `${fmt(g("bin"), 1)} / ${fmt(g("bout"), 1, "kWh")}`, smin == null ? "" : `SOC min ${fmt(smin, 0)} % · max ${fmt(smax, 0)} %`))}
-    ${box("dom", card(icR("home", 34), "b", "Dom", fmt(g("dom"), 1, "kWh"), fut ? "prognoza" : `szczyt ${fmt(pmax("dom"), 1, "kW")}`), "sc-dom")}
-    ${box("grid", card(icR("tower", 34), "r", "Sieć", `${fmt(g("imp"), 1)} / ${fmt(g("exp"), 1, "kWh")}`, "pobór / oddanie"))}
+    ${box("dom", card(icR("home", 34), "b", "Dom", fmt(g("dom"), 1, "kWh"), fut ? "prognoza" : `${pk} ${fmt(pmax("dom"), 1, "kW")}`), "sc-dom")}
+    ${box("grid", card(icR("tower", 34), "r", "Sieć", `${fmt(g("imp"), 1)} / ${fmt(g("exp"), 1)}`, "kWh pobór / oddanie"), "sc-gr")}
   </div>`;
   const tiles = `<div class="ov-tiles">
     ${tile(icR("sun", 32), "y", "PV", fmt(g("pv"), 1, "kWh"), pre + "produkcja", "", T.pv)}
@@ -181,8 +184,8 @@ function dayView(c) {
     ${row("Import z sieci", fmt(g("imp"), 1, "kWh"), "#ff6b6b")}${row("Eksport do sieci", fmt(g("exp"), 1, "kWh"), "#3ee07a")}${row("Bateria ład. / rozł.", `${fmt(g("bin"), 1)} / ${fmt(g("bout"), 1, "kWh")}`)}${row("Produkcja PV", fmt(g("pv"), 1, "kWh"), "#facc15")}${row("Zużycie domu", fmt(g("dom"), 1, "kWh"), "#1e9bff")}
     <div class="ov-h" style="margin:10px 0 4px;font-size:14px">${ic("coins", 16)} Handel</div>${han}</div>`;
   const mid = `<div class="ov-mid">${en}
-    <div class="ov-box"><div class="ov-h" style="justify-content:space-between"><span style="display:flex;align-items:center;gap:8px">${icR("chart", 26)} Profil mocy <span class="ov-mut">(cały dzień)</span></span>${fut ? "" : `<button class="btn" data-pfopen style="font-size:12px;padding:4px 10px">Prognoza vs rzeczywistość ↗</button>`}</div>${profile(c, w)}</div></div>`;
-  return `${dayBar(c)}${scene}${tiles}${mid}${fcRow(c, w, "cały dzień")}${modal()}${accuracyModal(c)}`;
+    <div class="ov-box"><div class="ov-h" style="justify-content:space-between"><span style="display:flex;align-items:center;gap:8px">${icR("chart", 26)} Profil mocy <span class="ov-mut">(cały dzień${note})</span></span>${fut ? "" : `<button class="btn" data-pfopen style="font-size:12px;padding:4px 10px">Prognoza vs rzeczywistość ↗</button>`}</div>${profile(c, w)}</div></div>`;
+  return `${dayBar(c)}${scene}${tiles}${mid}${fcRow(c, w, "cały dzień" + note)}${modal()}${accuracyModal(c)}`;
 }
 
 const presPill = x => { const o = x?.obecnosc; return o && o.osob != null ? `<span class="pill ${o.osob ? "b" : "o"}" title="Obecność z telefonów. Prognoza zużycia domu (bez pompy) na najbliższe 2 h skorygowana wg liczby osób w domu, dalej typowa obecność.">🏠 ${o.osob === 0 ? "nikogo w domu" : o.osob === 1 ? "w domu: 1 osoba" : "w domu: 2 osoby"}${o.model ? (o.proc ? ` – prognoza zużycia ${o.proc > 0 ? "+" : "−"}${Math.abs(o.proc)} %` : "") : " – model się uczy"}</span>` : ""; };

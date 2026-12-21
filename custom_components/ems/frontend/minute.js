@@ -22,14 +22,34 @@ async function load(c, e) {
   e.busy = false; c.render(true);
 }
 
+// v0.6.75: HA kasuje dokladna historie po ok. 10 dniach – brakujace minuty minionych dni ze srednich godzinowych (/api/ems/energia?dzien=…&godziny=1)
+const HOURS = {};   // t0 -> { at, busy, d: {ms godziny: {pv, dom, grid, bat, soc}} }
+function hours(c, t0) {
+  const e = HOURS[t0] = HOURS[t0] || { at: 0, busy: false, d: null, ok: false };
+  if (!e.busy && !e.ok && Date.now() - e.at > 300000) { e.busy = true;
+    c.hass.callApi("GET", `ems/energia?dzien=${new Date(t0).toLocaleDateString("sv-SE")}&godziny=1`).then(r => { e.d = r.godziny || {}; e.ok = true; })
+      .catch(() => {}).finally(() => { e.at = Date.now(); e.busy = false; c.render(true); }); }
+  return e.d;
+}
+const gap = e => e.done && e.t1 <= Date.now() && ["pv", "grid", "dom", "soc"].some(k => !e.pts[k]?.length || e.pts[k][0][0] > e.t0 + 6e5);
+// skad sa dane dnia: "" = dokladna historia, "laduje", "godz" = srednie godzinowe, "brak"
+export function daySrc(t0) {
+  const e = CACHE[String(t0)]; if (!e || !gap(e)) return "";
+  const h = HOURS[t0]; if (!h || (!h.ok && !h.at)) return "laduje";
+  return Object.keys(h.d || {}).length ? "godz" : Object.values(e.pts).some(a => a.length) ? "" : "brak";
+}
+export const srcNote = t0 => ({ laduje: " · ładuję…", godz: " · średnie godzinowe", brak: " · brak danych" })[daySrc(t0)] || "";
+
 // Wiersze minutowe dla [t0, t1): { t (ms), pv, bat, grid, dom (kW, znaki jak w falowniku), soc (%) } – tylko do "teraz".
 export function range(c, t0, t1) {
   const key = String(t0), e = CACHE[key] = CACHE[key] || { t0, t1, pts: {}, last: 0, sig: "", busy: false, done: false };
   e.t1 = t1; load(c, e);
   for (const k of Object.keys(CACHE)) if (Object.keys(CACHE).length > 6 && k !== key) delete CACHE[k];
+  const hr = gap(e) ? hours(c, t0) : null;
   const end = Math.min(t1, Date.now()), out = [], idx = Object.fromEntries(Object.keys(PK).map(k => [k, 0]));
   for (let t = t0; t < end; t += 6e4) { const te = t + 6e4, r = { t };
     for (const k in PK) { const a = e.pts[k] || []; while (idx[k] < a.length && a[idx[k]][0] < te) idx[k]++; const p = a[idx[k] - 1]; r[k] = p ? (k === "soc" ? p[1] : p[1] / 1000) : null; }
+    const x = hr && hr[Math.floor(t / 36e5) * 36e5]; if (x) for (const k in PK) if (r[k] == null && x[k] != null) r[k] = x[k];
     out.push(r); }
   return out;
 }

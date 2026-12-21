@@ -145,7 +145,7 @@ class EmsDashboard extends HTMLElement {
     ui.w = this.clientWidth || window.innerWidth; ui.mob = ui.w <= 700; this._w = ui.w;
     let body;
     try { body = T.render(this); } catch (e) { body = `<div class="box err">Błąd zakładki „${T.title}”: ${esc(e.message)}</div>`; console.error("[EMS]", e); }
-    const last = S(this._hass, this.e("bateria_soc"))?.last_updated;
+    const last = (S(this._hass, this.rid(this.e("ostatni_odczyt_pomiarow"), "Ostatni odczyt pomiarow")) || S(this._hass, this.e("bateria_soc")))?.last_updated;   // v0.6.75: prawdziwy odczyt (SOC zmienia sie rzadko)
     const tx = this.shadowRoot.querySelector(".tabs")?.scrollLeft || 0;
     // bez podjezdzania strony: trzymaj poprzednia wysokosc w trakcie przerysowania i przywroc przewiniecie
     // wysokosc panelu tylko rosnie w obrebie zakladki (strona nie kurczy sie przy odswiezeniu -> brak podjezdzania)

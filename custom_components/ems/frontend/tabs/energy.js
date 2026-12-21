@@ -3,6 +3,7 @@
 // (WS recorder/statistics_during_period). Stare encje (Ustawienia -> Historia do nauki, GET /api/ems/zrodla) uzupelniaja
 // okres sprzed nowego licznika. Nic nie zapisuje – tylko odczyt.
 import { fmt, esc, num, cheapAt, G12_ZL, ui } from "../core.js";
+import { icR } from "../icons.js";
 export const title = "Energia";
 
 const st = { okres: "dzien", ref: null, cmp: true, prefs: null, prefsAt: 0, d: null, key: "", busy: false, at: 0, hist: null, histAt: 0, histBusy: false, year: null, yearAt: 0, yearBusy: false, sel: {}, off: {} };
@@ -265,7 +266,7 @@ function bar(c) {
   const pmOn = st.okres === "mies" && +R.a === +pm;
   return `<div class="eg-bar"><div class="eg-seg">${Object.entries(OKR).map(([k, v]) => `<button class="${k === st.okres && !(k === "mies" && pmOn) ? "on" : ""}" data-eg-okr="${k}">${v}</button>`).join("")}</div>
     <button class="eg-btn ${pmOn ? "on" : ""}" data-eg-pm>${MIESL[pm.getMonth()]} – poprzedni miesiąc</button>
-    <div class="eg-nav"><button data-eg-nav="-1" aria-label="Wcześniej">‹</button><b>${esc(label(st.okres, R))}</b><button data-eg-nav="1" aria-label="Później" ${next ? "disabled" : ""}>›</button></div>
+    <div class="eg-nav"><button data-eg-nav="-1" aria-label="Wcześniej">‹</button><label class="eg-cal" title="Wybierz datę">${icR("calendar", 22)}<b>${esc(label(st.okres, R))}</b><input type="date" data-eg-date aria-label="Wybierz datę" max="${t.toLocaleDateString("sv-SE")}" value="${ref.toLocaleDateString("sv-SE")}"></label><button data-eg-nav="1" aria-label="Później" ${next ? "disabled" : ""}>›</button></div>
     <button class="eg-btn ${st.cmp ? "on" : ""}" data-eg-cmp>${st.cmp ? "✓ " : ""}Porównaj z ${st.okres === "mies" && live(R) ? PREVM : PREV[st.okres]}</button>
     <button class="eg-btn" data-eg-reload>${st.busy ? "Ładuję…" : "↻ Odśwież"}</button>
     <div class="eg-chips">${[["prad", "Prąd"], ["urz", "Urządzenia"], ["woda", "Woda"], ["teraz", "Teraz"], ["hist", "Historia"]].map(([k, v]) => `<button data-eg-go="${k}">${v}</button>`).join("")}</div></div>`;
@@ -385,6 +386,10 @@ export function bind(c, r) {
   r.querySelectorAll("[data-eg-okr]").forEach(b => b.onclick = () => { st.okres = b.dataset.egOkr; st.ref = null; re(); });   // v0.6.74: zawsze od dzis (biezacy miesiac)
   r.querySelector("[data-eg-pm]")?.addEventListener("click", () => { const t = new Date(); st.okres = "mies"; st.ref = new Date(t.getFullYear(), t.getMonth() - 1, 1); re(); });
   r.querySelectorAll("[data-eg-nav]").forEach(b => b.onclick = () => { st.ref = shift(st.okres, refDay(), +b.dataset.egNav); re(); });
+  const cal = r.querySelector("[data-eg-date]");   // v0.6.75: kalendarz – wybrany dzien = dzien odniesienia okresu
+  if (cal) { cal.onclick = e => { e.stopPropagation(); try { cal.showPicker(); } catch (_) { cal.focus(); } };
+    cal.onfocus = () => { c._hold = true; }; cal.onblur = () => { setTimeout(() => { c._hold = false; }, 300); };
+    cal.onchange = () => { c._hold = false; if (cal.value) { st.ref = new Date(cal.value + "T00:00"); re(); } }; }
   r.querySelector("[data-eg-cmp]")?.addEventListener("click", () => { st.cmp = !st.cmp; re(); });
   r.querySelector("[data-eg-reload]")?.addEventListener("click", () => { st.prefsAt = 0; st.histAt = 0; st.yearAt = 0; st.key = ""; re(); });
   r.querySelectorAll("[data-eg-go]").forEach(b => b.onclick = () => r.getElementById("eg-" + b.dataset.egGo)?.scrollIntoView({ behavior: "smooth", block: "start" }));
@@ -407,6 +412,7 @@ const CSS = `
 .eg-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;background:#0c1f2e;border:1px solid #1f3d5c;border-radius:16px;padding:12px 16px;margin-bottom:14px}
 .eg-bar button{all:unset;box-sizing:border-box;cursor:pointer;font-size:14px;color:#e8eef5}.eg-bar button:focus-visible,.eg-col:focus-visible,.eg-tr:focus-visible,.eg-sp:focus-visible{outline:2px solid #9fd0ff;outline-offset:1px}.eg-bar button[disabled]{opacity:.35;cursor:default}
 .eg-seg{display:flex;gap:4px;background:#081826;border:1px solid #1d3a54;border-radius:11px;padding:3px}.eg-seg button{padding:9px 14px;border-radius:8px;color:#cbd5e1}.eg-seg button.on{background:#1b4b7d;color:#fff;font-weight:700}
+.eg-cal{position:relative;display:flex;align-items:center;gap:6px;height:44px;box-sizing:border-box;padding:0 8px;border-radius:10px;border:1px solid #1d3a54;background:#0c1f30;cursor:pointer}.eg-cal:hover,.eg-cal:focus-within{border-color:#3a77b8}.eg-cal input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;color-scheme:dark}
 .eg-nav{display:flex;align-items:center;gap:6px}.eg-nav b{font-size:16px;padding:0 6px;color:#fff}.eg-nav button{width:44px;height:44px;display:grid;place-items:center;border-radius:10px;border:1px solid #1d3a54;background:#0c1f30;font-size:20px}
 .eg-btn{padding:11px 14px;border-radius:10px;border:1px solid #1d3a54;background:#0c1f30}.eg-btn.on{border-color:#3a8dff;background:#13314c}
 .eg-chips{display:flex;flex-wrap:wrap;gap:6px;margin-left:auto}.eg-chips button{padding:8px 12px;border-radius:20px;background:#0e2234;color:#9fd0ff;font-size:13px}

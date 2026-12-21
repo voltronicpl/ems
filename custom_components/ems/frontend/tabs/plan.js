@@ -1,7 +1,7 @@
 import { S, num, fmt, tip, chart, pwChart, setSocMin, PINK, CYAN, g12Price, hm, esc, resetZoom } from "../core.js";
 import { T } from "../tips.js";
 import { loadManual, bands as mBands, MC, line as mLine } from "../manual.js";
-import { range, nowWindow, dayWindow, stats, weekWindow, monthWindow } from "../minute.js";
+import { range, nowWindow, dayWindow, stats, weekWindow, monthWindow, srcNote } from "../minute.js";
 import { slots, cmpHead } from "../forecast.js";
 import { tou } from "../tou.js";
 import { accuracyModal, bindProfile } from "../profile.js";
@@ -182,7 +182,7 @@ function dayTiles(c) {
   const trade = o => { const avg = o.gb > 0.01 ? o.gbZl / o.gb : null, kwh = o.npv / eta, zl = avg != null ? kwh * avg : null; return { kwh, zl, zysk: zl != null ? o.npvZl - zl : null }; };
   const M = kind === "past" ? A : E, bat = kind === "past" ? batA : batE, TR = trade(M);
   const dn = kind === "today" ? "dziś" : kind === "fut" ? `– ${day.toLocaleDateString("pl-PL", { weekday: "long", day: "2-digit", month: "2-digit" })}` : `– ${day.toLocaleDateString("pl-PL", { weekday: "short", day: "2-digit", month: "2-digit" })}`;
-  const tag = kind === "past" ? "faktycznie" : kind === "fut" ? "prognoza" : "";
+  const tag = kind === "past" ? "faktycznie" + srcNote(dw.t0) : kind === "fut" ? "prognoza" : "";
   // wartosc i podpis: przeszly = fakt (+ "prognoza była"), dzis = do teraz + reszta = razem, jutro = prognoza
   const kv = (ak, d = 1, u = "kWh") => kind === "past" ? `${fmt(A[ak], d, u)}` : `${fmt(E[ak], d, u)}`;
   const ks = (ak, d = 1, u = "kWh") => kind === "past" ? `prognoza była ${fmt(F[ak], d, u)}` : kind === "fut" ? "wg planu EMS" : `dotąd ${fmt(A[ak], d, u)} + prognoza reszty ${fmt(E[ak] - A[ak], d, u)} = ${fmt(E[ak], d, u)}`;
