@@ -1,5 +1,8 @@
 # Zmiany EMS
 
+## 0.6.79
+- **Poprawka**: Przegląd nie otwierał się w 0.6.76–0.6.78 („bl is not defined”). Kafelek Bateria z kWh i „Pozostało” bez zmian.
+
 ## 0.6.78
 - **Przegląd – kafelek Bateria na obrazku**: na dole „Pozostało: xxhxxm” – na ile starczy baterii do „SOC minimalny”. Liczone z prognozy zużycia z nauki (podobne dni, temperatura, pompa ciepła, urządzenia, obecność), prognozy PV i strat baterii; bez planowanego ładowania z sieci i sprzedaży. „>” = starczy dłużej, niż sięga plan. Zastępuje napis „Rozładowanie” / „Postój”; przy ładowaniu dalej „Do pełna”.
 
