@@ -1,5 +1,8 @@
 # Zmiany EMS
 
+## 0.6.76
+- **Przegląd – kafelek Bateria na obrazku**: pod procentami widać, ile kWh zostało z ilu max (SOC × „Pojemność baterii” z Ustawień). Usunięta stara linia z dzisiejszym ładowaniem / rozładowaniem; encje bez zmian.
+
 ## 0.6.75
 - **Przegląd – wykresy starych dni**: Home Assistant kasuje dokładną historię po ok. 10 dniach, więc starsze dni miały puste wykresy. Teraz EMS bierze wtedy średnie godzinowe: z dataloggera, ze starego sniffera, a na końcu z liczników kWh (także ze starych encji z Ustawienia → Historia do nauki). Dotyczy Profilu mocy, wykresów PV i Dom, okna „Prognoza vs rzeczywistość” i kafli dnia w Planie. Dopisek „średnie godzinowe” albo „brak danych”.
 - **Przegląd – podsumowanie starego dnia**: SOC początek → koniec, min i max, szczyty PV i domu (najwyższa średnia godzinowa; „–” zamiast fałszywego „0,0 kW”). Sumy kWh uzupełniane też ze starego sniffera.
