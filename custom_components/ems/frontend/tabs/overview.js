@@ -2,6 +2,7 @@ import { S, num, fmt, tip, esc } from "../core.js";
 import { T } from "../tips.js";
 import { ic, icR } from "../icons.js";
 import { flowSvg, lines, FLOW_CSS } from "../flow.js";
+import { batTime, batTimeTxt } from "../battime.js";
 import { outageBar, OUT_CSS } from "../outage.js";
 import { loadManual, recent, modal, bindManual, today, bands, line, MC, MANUAL_CSS } from "../manual.js";
 export const title = "Przegląd";
@@ -203,7 +204,8 @@ function renderLive(c) {
   const chg = Math.max(0, -bp);
   const on = S(h, "switch.ems_algorytm")?.state === "on", plan = S(h, "sensor.ems_plan"), pa = plan?.attributes || {}, man = pa.reczne;
   const cap = num(h, "number.ems_pojemnosc_wh", 15000), full = chg > 50 && soc != null ? (100 - soc) / 100 * cap / chg : null;
-  const toFull = full != null ? `Do pełna: ~${Math.floor(full)} h ${Math.round((full % 1) * 60)} min` : bp > 50 ? "Rozładowanie" : "Postój";
+  const toFull = full != null ? `Do pełna: ~${Math.floor(full)} h ${Math.round((full % 1) * 60)} min` : batTimeTxt(batTime(pa.plan, { soc, socMin: num(h, "number.ems_soc_min", 25), capKwh: cap / 1000,
+    ec: num(h, "number.ems_sprawnosc_ladowania", 93) / 100, ed: num(h, "number.ems_sprawnosc_rozladowania", 93) / 100 }));
   // autokonsumpcja chwilowa: PV -> dom / bateria / siec
   const pvH = Math.min(pv, domW), rest = Math.max(pv - pvH, 0), pvB = Math.min(rest, chg), pvG = Math.max(rest - pvB, 0), pc = x => pv > 0 ? Math.round(x / pv * 100) : 0;
   const auto = pvd > 0 ? Math.round(Math.max(pvd - exp, 0) / pvd * 100) : (pv > 0 ? pc(pvH + pvB) : 100);

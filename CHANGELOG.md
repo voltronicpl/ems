@@ -1,5 +1,8 @@
 # Zmiany EMS
 
+## 0.6.78
+- **Przegląd – kafelek Bateria na obrazku**: na dole „Pozostało: xxhxxm” – na ile starczy baterii do „SOC minimalny”. Liczone z prognozy zużycia z nauki (podobne dni, temperatura, pompa ciepła, urządzenia, obecność), prognozy PV i strat baterii; bez planowanego ładowania z sieci i sprzedaży. „>” = starczy dłużej, niż sięga plan. Zastępuje napis „Rozładowanie” / „Postój”; przy ładowaniu dalej „Do pełna”.
+
 ## 0.6.77
 - **Nowa zakładka „Live”** (między Plan a Nauka, z animowaną ikonką) – wszystkie odczyty falownika na schemacie, każdy przy swoim elemencie:
   - panele PV i magazyn → falownik → porty GRID / LOAD / GEN → sieć PGE i dom; linie ruszają się zgodnie z kierunkiem mocy,
