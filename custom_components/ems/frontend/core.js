@@ -214,6 +214,7 @@ export function bindCharts(root, rerender) {
 }
 
 export const CSS = `
+.lv-tt{display:inline-flex;align-items:center;gap:7px}.lv-ic{flex:none;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round}.lv-ic .b{fill:#ff2f45;stroke:#ffb3bd;stroke-width:1;filter:drop-shadow(0 0 3px #ff2f45)}.lv-ic .a1,.lv-ic .a2{animation:lvp 1.6s ease-in-out infinite;animation-delay:var(--lvd,0ms)}.lv-ic .a2{animation-delay:calc(var(--lvd,0ms) - 1.3s)}@keyframes lvp{0%,100%{opacity:.35}45%{opacity:1}}@media(prefers-reduced-motion:reduce){.lv-ic path{animation:none}}
 .ico{display:inline-block;vertical-align:-0.2em;flex:none}.sc-top .ico{vertical-align:-0.25em;margin-right:.3cqw}.sc-top span{display:inline-flex;align-items:center;gap:.6cqw}.sc-top .icr{width:2.1cqw;height:2.1cqw}.sc-ic .ico,.sc-ic .icr{width:2.3cqw;height:2.3cqw}.icr{display:block;filter:drop-shadow(0 0 5px #ffffff22)}
 .sc-ic.y,.ov-ic.y{color:#facc15}.sc-ic.g,.ov-ic.g{color:#3ee07a}.sc-ic.b,.ov-ic.b{color:#60a5fa}.sc-ic.r,.ov-ic.r{color:#ff5d6c}.sc-ic.o,.ov-ic.o{color:#ffad2e}
 .sc-ic,.ov-ic{box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 30%,transparent),0 0 16px color-mix(in srgb,currentColor 28%,transparent)}.sc-ic .ico,.ov-ic .ico{filter:drop-shadow(0 0 4px currentColor)}

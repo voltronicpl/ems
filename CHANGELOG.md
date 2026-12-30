@@ -1,5 +1,15 @@
 # Zmiany EMS
 
+## 0.6.77
+- **Nowa zakładka „Live”** (między Plan a Nauka, z animowaną ikonką) – wszystkie odczyty falownika na schemacie, każdy przy swoim elemencie:
+  - panele PV i magazyn → falownik → porty GRID / LOAD / GEN → sieć PGE i dom; linie ruszają się zgodnie z kierunkiem mocy,
+  - napięcia, prądy i moce na fazach, częstotliwości, temperatury, dane BMS, liczniki kWh dziś i łącznie,
+  - **bateria Pace L15 i bateria JK** z mostka ESP: 16 cel każda (najwyższa i najniższa zaznaczone), różnica cel, SOC, napięcie, prąd, moc, Ah, temperatury, cykle; w JK także MOSFET-y, balansowanie i alarmy,
+  - **mostek ESP**: stan, liczniki i przełączniki „Udawaj baterię” (włączenie pyta o potwierdzenie) oraz „Bluetooth do JK”,
+  - gdy mostek nie odpowiada L15, jej karta jest wyszarzona z informacją, z kiedy są dane; brakująca encja = „–”,
+  - na telefonie mały schemat u góry, pod nim karty.
+- Encje mostka ESP są szukane po końcówce nazwy, więc prefiks może być inny niż `pace_podsluch`.
+
 ## 0.6.76
 - **Przegląd – kafelek Bateria na obrazku**: pod procentami widać, ile kWh zostało z ilu max (SOC × „Pojemność baterii” z Ustawień). Usunięta stara linia z dzisiejszym ładowaniem / rozładowaniem; encje bez zmian.
 
