@@ -9,6 +9,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from .const import DEFAULTS, POWER_ENTITIES, POWER_FLAGS, auto_entity
 from .pse import fetch_day, remember, WARSAW
+from ..licznik import krok
 
 OLD_SRC = {'grid_import_total': 'imp', 'grid_export_total': 'exp', 'pv_total': 'pv', 'battery_charge_total': 'bat_in',
            'battery_discharge_total': 'bat_out', 'load_total': 'dom'}
@@ -53,6 +54,9 @@ class PGELedger:
         self.unsubs.append(async_track_time_interval(self.hass, self._sync_tick, timedelta(hours=1)))
         await self._sample()
         self.hass.async_create_task(self.sync_prices())
+        if not self.data.get('naprawa_v0680'):
+            from .naprawa import petla
+            self.unsubs.append(self.hass.async_create_background_task(petla(self.hass, self), 'ems_pge_naprawa').cancel)
 
     def subscribe(self, fn):
         self.listeners.append(fn)
@@ -108,14 +112,12 @@ class PGELedger:
                 val = self._reading(direction)
                 if val is None:
                     continue
-                key, tkey = f'last_{direction}', f'last_{direction}_time'
-                old, oldtime = self.data.get(key), self.data.get(tkey)
-                previous = datetime.fromisoformat(oldtime) if oldtime else None
-                self.data[key], self.data[tkey] = val, now.isoformat()
                 changed = True
-                if old is None or val < old or previous is None:
+                # v0.6.80: chwilowe zero / skok licznika nie jest poborem (dawniej wracal caly stan licznika)
+                step = krok(self.data, direction, val, now)
+                if step is None:
                     continue
-                delta = val - old
+                delta, previous = step
                 if delta <= 0:
                     continue
                 if (now-previous).total_seconds() > 1200 or previous > now:

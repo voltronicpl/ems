@@ -1,5 +1,11 @@
 # Zmiany EMS
 
+## 0.6.80
+- **PGE – poprawka zawyżonego rachunku**: gdy licznik falownika na chwilę pokazał 0 (albo jednorazowo skoczył w górę), EMS doliczał cały jego stan jako nowy pobór i oddanie. Teraz chwilowe zera i skoki ponad to, co może dać przyłącze (30 kW), są ignorowane. Po wymianie lub resecie licznika EMS po 15 minutach stabilnych odczytów liczy dalej od nowego stanu.
+- **PGE – jednorazowe przeliczenie grudnia 2026** (ok. minuty po starcie HA): pobór w strefach G12, koszty, eksport po cenach RCE i depozyt liczone od nowa ze stanów licznika na koniec każdej godziny. Tylko jeśli EMS znajdzie fałszywy skok. Przed zmianą zapisuje kopię danych. Listopad i baza HA bez zmian; przebieg jest w Diagnostyce.
+- **Wykresy i tabele PGE** pokazują przeliczone wartości zamiast skoku ze statystyk HA.
+- **Ten sam filtr** w zakładce Energia, w kaflach energii i rachunku na Przeglądzie, w „Moc i bateria” i w symulacji wstecz.
+
 ## 0.6.79
 - **Poprawka**: Przegląd nie otwierał się w 0.6.76–0.6.78 („bl is not defined”). Kafelek Bateria z kWh i „Pozostało” bez zmian.
 

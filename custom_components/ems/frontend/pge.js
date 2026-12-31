@@ -1,4 +1,5 @@
 /* PGE Net-Billing v1.8.1 wcielone do EMS (zakladka PGE) – Home Assistant panel + Lovelace cards (layout matched to reference dashboard) */
+import { popraw, staly, wygladz } from "./licznik.js";
 (() => { // own scope: never clashes with another copy of this script loaded as a classic <script>
 const DOMAIN = "ems";   // wcielone do EMS: encje maja platform "ems" i translation_key "pge_<klucz>"
 const VERSION = "1.8.1";
@@ -58,6 +59,40 @@ function mergeOld(res, pairs) {
   return res;
 }
 const statCache = new Map();
+// v0.6.80: po naprawie skoku licznika statystyki sensorow PGE w HA dalej maja skok – godziny z naprawy zastepuja je w tym zakresie
+const FIX_KEYS = ["import_s1", "import_s2", "export_kwh", "energy_cost", "export_value"];
+let fixAt = 0, fixP = null;
+function loadFix(hass) {
+  if (fixP && Date.now() - fixAt < 300000) return fixP;
+  fixAt = Date.now();
+  return fixP = hass?.callApi ? hass.callApi("GET", "ems/pge_naprawa").catch(() => { fixP = null; return {}; }) : Promise.resolve({});
+}
+function applyFix(res, ids, period, fix, start, end) {
+  const T = Date.parse(fix?.do), A = Date.parse(fix?.od);
+  if (!res || !fix?.godz || !isNum(T) || !isNum(A)) return res;
+  const bs = t => { const d = new Date(t); return +(period === "hour" ? new Date(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours()) : period === "month" ? new Date(d.getFullYear(), d.getMonth(), 1) : new Date(d.getFullYear(), d.getMonth(), d.getDate())); };
+  const hrs = Object.entries(fix.godz).map(([k, v]) => [Date.parse(k), v]).sort((a, b) => a[0] - b[0]), tB = bs(T);
+  const statsAfter = Date.now() >= Math.floor(T / 36e5) * 36e5 + 36e5 + 300000;    // godzina naprawy jest juz w statystykach
+  const out = { ...res };
+  FIX_KEYS.forEach((k, i) => {
+    const id = ids[k]; if (!id) return;
+    const rows = res[id] || [], own = new Map(rows.map(r => [tsOf(r), r])), sums = new Map();
+    let left = hrs.reduce((s, h) => s + h[1][i], 0);
+    for (const [t, v] of hrs) { const b = bs(t), o = sums.get(b) || { c: 0 }; o.c += v[i]; left -= v[i]; o.state = fix.koniec[k] - left; sums.set(b, o); }
+    const made = [];
+    for (const [b, o] of sums) {
+      if (b < +start && bs(+start) !== b || b >= +end) continue;
+      let c = o.c, state = o.state;
+      const r = own.get(b);
+      if (b === tB && r && statsAfter && isNum(r.state)) { const d = r.state - fix.koniec[k]; if (d >= 0) { c += d; state = r.state; } }   // ciag dalszy na zywo po naprawie
+      made.push({ ...(r || {}), start: b, change: c, state });
+    }
+    out[id] = [...rows.filter(r => !sums.has(bs(tsOf(r)))), ...made].sort((a, b) => tsOf(a) - tsOf(b));
+  });
+  for (const [k, f, i] of [["invoice_forecast", "max", 0], ["deposit_estimate", "mean", 1]]) if (ids[k] && period === "day")
+    out[ids[k]] = (res[ids[k]] || []).map(r => { const v = fix.dni?.[dayKey(new Date(tsOf(r)))]?.[i]; return !isNum(v) ? r : { ...r, [f]: v }; });
+  return out;
+}
 async function loadStats(hass, ids, start, end, period = "day") {
   const list = STAT_KEYS.map(k => ids[k]).filter(Boolean);
   if (!list.length || !hass?.callWS) return null;
@@ -68,7 +103,7 @@ async function loadStats(hass, ids, start, end, period = "day") {
   const p = hass.callWS({
     type: "recorder/statistics_during_period", start_time: start.toISOString(), end_time: end.toISOString(),
     statistic_ids: [...list, ...pairs.map(x => x[1]).filter(Boolean)], period, types: ["change", "max", "mean", "state"],
-  }).then(r => mergeOld(r, pairs)).catch(e => { console.warn("PGE Net-Billing: statistics unavailable", e); return null; });
+  }).then(r => mergeOld(r, pairs)).then(async r => applyFix(r, ids, period, await loadFix(hass), start, end)).catch(e => { console.warn("PGE Net-Billing: statistics unavailable", e); return null; });
   statCache.set(key, { t: Date.now(), p });
   return p;
 }
@@ -629,7 +664,7 @@ async function pwChange(hass, cfg, start, end) {
   const ck = "chg|" + keys.map(k => cfg[k].id).join(",") + "|" + +start + "|" + +end, hit = pwCache.get(ck);
   if (hit && Date.now() - hit.t < 300000) return hit.p;
   const p = hass.callWS({ type: "recorder/statistics_during_period", start_time: new Date(start).toISOString(), end_time: new Date(Math.min(+end, Date.now())).toISOString(), statistic_ids: [...keys.map(k => cfg[k].id), ...keys.map(k => cfg[k].old).filter(Boolean)], period: "hour", types: ["change", "state"] })
-    .then(res => mergeOld(res, keys.map(k => [cfg[k].id, cfg[k].old]))).then(res => { const out = {}; for (const k of keys) { const f = pwFactor(k, hass, cfg[k].id); out[k] = (res?.[cfg[k].id] || []).map(x => { const c = Number(x.change), s = Number(x.state); return { t: typeof x.start === "number" ? x.start : Date.parse(x.start), e: (isNum(c) && c >= 0 ? c : isNum(s) && s >= 0 ? s : 0) * f }; }).filter(x => isNum(x.t)); } return out; })
+    .then(res => mergeOld(res, keys.map(k => [cfg[k].id, cfg[k].old]))).then(res => { const out = {}; for (const k of keys) { const f = pwFactor(k, hass, cfg[k].id); out[k] = popraw(res?.[cfg[k].id], "hour", staly(cfg[k].id), f).map(x => { const c = Number(x.change), s = Number(x.state); return { t: typeof x.start === "number" ? x.start : Date.parse(x.start), e: (isNum(c) && c >= 0 ? c : isNum(s) && s >= 0 ? s : 0) * f }; }).filter(x => isNum(x.t)); } return out; })
     .catch(e => { console.warn("PGE Net-Billing: counter statistics unavailable", e); pwCache.delete(ck); return { error: e?.message || String(e) }; });
   pwCache.set(ck, { t: Date.now(), p });
   return p;
@@ -667,6 +702,7 @@ async function pwLoad(hass, cfg, start, end) {
       const { id, sign } = cfg[k], f = pwFactor(k, hass, id), sg = PW[k].kind === "power" ? sign : 1;
       out[k] = (res?.[id] || []).map(x => [isNum(x.lu) ? Math.round(Number(x.lu) * 1000) : Date.parse(x.lu ?? x.last_updated ?? x.last_changed), Number(x.s ?? x.state) * f * sg])
         .filter(x => isNum(x[0]) && isNum(x[1])).sort((a, b) => a[0] - b[0]);
+      if (PW[k].kind === "energy") out[k] = wygladz(out[k]);          // v0.6.80: chwilowe zera / skoki licznika
     }
     return out;
   }).catch(e => { console.warn("PGE Net-Billing: power history unavailable", e); pwCache.delete(ck); return { error: e?.message || String(e) }; });

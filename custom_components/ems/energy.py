@@ -20,6 +20,7 @@ from . import prices
 from .backtest import _stats, _ts, history
 from .const import DOMAIN
 from .diag import get_logger
+from .licznik import MAX_KW, popraw
 from .tariff import buy_price
 
 LOG = get_logger("energia")
@@ -32,19 +33,16 @@ CNT = {"imp": ("energia_siec_import_lacznie", "imp"), "exp": ("energia_siec_expo
 async def hourly(hass, eng, start: datetime, end: datetime) -> dict[str, dict[datetime, float]]:
     """{klucz: {godzina_utc: kWh}} – datalogger, a godziny bez niego ze starych encji."""
     ids = {f"sensor.{eng.dev}_{v[0]}": k for k, v in CNT.items()}
-    st = await _stats(hass, set(ids), start, end, {"change"})
+    st = await _stats(hass, set(ids), start, end, {"change", "state"})
     out = {k: {} for k in CNT}
     for eid, k in ids.items():
-        for r in st.get(eid, []):
-            v = r.get("change")
-            if v is not None and float(v) >= 0:
-                out[k][_ts(r["start"])] = float(v)
+        out[k] = popraw([(_ts(r["start"]), r.get("change"), r.get("state")) for r in st.get(eid, [])])   # v0.6.80: bez falszywych skokow
     src = getattr(eng, "src", None)
     if src:
         for k, (_, old) in CNT.items():
             try:
                 for h, v in (await src.hourly(old, start, end)).items():
-                    out[k].setdefault(h, v)
+                    out[k].setdefault(h, v if v <= MAX_KW + 1 else 0.0)
             except Exception as err:  # noqa: BLE001
                 LOG.debug("stara encja %s: %s", old, err)
     return out

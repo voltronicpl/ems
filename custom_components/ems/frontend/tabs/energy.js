@@ -4,6 +4,7 @@
 // okres sprzed nowego licznika. Nic nie zapisuje – tylko odczyt.
 import { fmt, esc, num, cheapAt, G12_ZL, ui } from "../core.js";
 import { icR } from "../icons.js";
+import { popraw, staly } from "../licznik.js";
 export const title = "Energia";
 
 const st = { okres: "dzien", ref: null, cmp: true, prefs: null, prefsAt: 0, d: null, key: "", busy: false, at: 0, hist: null, histAt: 0, histBusy: false, year: null, yearAt: 0, yearBusy: false, sel: {}, off: {} };
@@ -88,7 +89,8 @@ const elIds = P => [...CATS.flatMap(k => P[k]), ...Object.values(P.old)];
 function stats(hass, ids, a, b, period, type = "change") {
   const end = new Date(Math.min(+b, Date.now()));
   if (!ids.length || a >= end) return Promise.resolve({});
-  return hass.callWS({ type: "recorder/statistics_during_period", start_time: a.toISOString(), end_time: end.toISOString(), statistic_ids: ids, period, types: [type], units: { energy: "kWh", volume: "L", power: "kW" } });
+  return hass.callWS({ type: "recorder/statistics_during_period", start_time: a.toISOString(), end_time: end.toISOString(), statistic_ids: ids, period, types: type === "change" ? ["change", "state"] : [type], units: { energy: "kWh", volume: "L", power: "kW" } })
+    .then(res => { if (type === "change" && res) for (const id of st.prefs ? elIds(st.prefs) : []) if (res[id]) res[id] = popraw(res[id], period, staly(id)); return res; });   // v0.6.80: bez falszywych skokow licznika
 }
 const rows = (res, id) => (res?.[id] || []).map(x => ({ t: typeof x.start === "number" ? x.start : Date.parse(x.start), v: Math.max(0, Number(x.change) || 0) })).filter(x => !isNaN(x.t));
 // wiersze kategorii (imp/exp/pv/chg/dis): nowe liczniki + stary tylko sprzed pierwszego nowego wiersza

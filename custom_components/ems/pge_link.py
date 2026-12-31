@@ -5,6 +5,7 @@
   zeby nie stracic historii rozliczenia i depozytu. Starej integracji NIE usuwa.
 - API:  GET /api/ems/pge_rce?start&end&agg   (ceny RCE dla zakladki PGE)
         GET/POST /api/ems/pge                (ustawienia rozliczenia)
+        GET /api/ems/pge_naprawa             (przeliczone godziny po naprawie skoku licznika)
 """
 from __future__ import annotations
 
@@ -170,6 +171,19 @@ class PgeRceView(HomeAssistantView):
         prices = await prices_between(hass, start_d, end_d)
         last = max(prices) if prices else None
         return self.json({"rows": aggregate(prices, agg), "agg": agg, "published_until": last})
+
+
+class PgeFixView(HomeAssistantView):
+    """v0.6.80: przeliczone godziny po naprawie skoku licznika (statystyki sensorow PGE w HA zostaja nietkniete)."""
+
+    url = "/api/ems/pge_naprawa"
+    name = "api:ems:pge_naprawa"
+    requires_auth = True
+
+    async def get(self, request):
+        eng = _engine(request.app["hass"])
+        led = getattr(eng, "pge", None) if eng else None
+        return self.json((led.data.get("naprawa") if led else None) or {})
 
 
 class PgeSettingsView(HomeAssistantView):

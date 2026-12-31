@@ -20,6 +20,7 @@ from homeassistant.components.recorder.statistics import statistics_during_perio
 from . import prices
 from .const import DOMAIN, OLD_PREFIX
 from .diag import get_logger
+from .licznik import popraw
 from .planner import plan
 from .tariff import PRICE, buy_price, is_cheap
 
@@ -37,22 +38,26 @@ def _ts(x):
     return datetime.fromtimestamp(x, timezone.utc) if isinstance(x, (int, float)) else x
 
 
+def _dzienny(rows: list) -> dict[datetime, float]:
+    """kWh na godzine z licznika dziennego (kasowany o polnocy), bez falszywych skokow (v0.6.80)."""
+    return popraw([(_ts(r["start"]), r.get("change"), r.get("state")) for r in rows if r.get("change") is None or float(r["change"]) >= 0],
+                  staly=False, dzien=lambda t: t.astimezone(WAW).date())
+
+
 async def history(hass, dev: str, start: datetime, end: datetime) -> dict[str, dict[datetime, float]]:
     """{klucz: {godzina_utc: wartosc}}; nowy prefiks ma pierwszenstwo, dziury uzupelnia stary."""
     out: dict = {k: {} for k in KEYS}
     for prefix in (OLD_PREFIX, dev):                       # stary najpierw, nowy nadpisuje
         ids = {f"sensor.{prefix}_{v}" for v in KEYS.values()}
         mean = await _stats(hass, ids, start, end, {"mean"})
-        chg = await _stats(hass, {f"sensor.{prefix}_{KEYS['imp']}", f"sensor.{prefix}_{KEYS['exp']}"}, start, end, {"change"})
+        chg = await _stats(hass, {f"sensor.{prefix}_{KEYS['imp']}", f"sensor.{prefix}_{KEYS['exp']}"}, start, end, {"change", "state"})
         for k, v in KEYS.items():
-            src = chg if k in ("imp", "exp") else mean
-            field = "change" if k in ("imp", "exp") else "mean"
-            for row in src.get(f"sensor.{prefix}_{v}", []):
-                if row.get(field) is not None:
-                    val = float(row[field])
-                    if k in ("imp", "exp") and val < 0:            # zerowanie licznika o polnocy
-                        continue
-                    out[k][_ts(row["start"])] = val
+            if k in ("imp", "exp"):
+                out[k].update(_dzienny(chg.get(f"sensor.{prefix}_{v}", [])))
+                continue
+            for row in mean.get(f"sensor.{prefix}_{v}", []):
+                if row.get("mean") is not None:
+                    out[k][_ts(row["start"])] = float(row["mean"])
     return out
 
 
@@ -197,9 +202,9 @@ class BillView(HomeAssistantView):
             now = datetime.now(WAW)
             m0 = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
             ids = {f"sensor.{eng.dev}_{KEYS['imp']}", f"sensor.{eng.dev}_{KEYS['exp']}"}
-            chg = await _stats(hass, ids, m0.astimezone(timezone.utc), now.astimezone(timezone.utc), {"change"})
-            imp = {_ts(r["start"]): max(float(r["change"]), 0.0) for r in chg.get(f"sensor.{eng.dev}_{KEYS['imp']}", []) if r.get("change") is not None}
-            exp = {_ts(r["start"]): max(float(r["change"]), 0.0) for r in chg.get(f"sensor.{eng.dev}_{KEYS['exp']}", []) if r.get("change") is not None}
+            chg = await _stats(hass, ids, m0.astimezone(timezone.utc), now.astimezone(timezone.utc), {"change", "state"})
+            imp = _dzienny(chg.get(f"sensor.{eng.dev}_{KEYS['imp']}", []))
+            exp = _dzienny(chg.get(f"sensor.{eng.dev}_{KEYS['exp']}", []))
             rce = await prices.fetch_days(hass, m0.date(), now.date())
             dep = eng.p.get("depozyt_mnoznik", 1.23)
             days: dict = {}

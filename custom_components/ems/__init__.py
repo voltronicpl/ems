@@ -82,6 +82,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     hass.http.register_view(SourcesView)
     hass.http.register_view(LearnView)
     hass.http.register_view(pge_link.PgeRceView)
+    hass.http.register_view(pge_link.PgeFixView)
     hass.http.register_view(EnergyView)
     hass.http.register_view(pge_link.PgeSettingsView)
     hass.http.register_view(outages.view())
