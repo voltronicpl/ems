@@ -1,6 +1,6 @@
 """Stale integracji EMS."""
 DOMAIN = "ems"
-VERSION = "0.6.80"
+VERSION = "0.6.81"
 CONF_DEVICE = "device"          # prefiks encji ESPHome, np. "ecobss"
 DEFAULT_DEVICE = "ecobss"
 POLL_NUMBER = "interwal_odczytu"
@@ -116,7 +116,7 @@ PARAMS = {
     "arbitraz_zysk_zima": ("Min. zysk z dokupienia zima", 0, 2, 0.01, "zl/kWh", 0.10),
     "sprawnosc_ladowania": ("Sprawnosc ladowania baterii", 50, 100, 1, "%", 93),
     "sprawnosc_rozladowania": ("Sprawnosc rozladowania baterii", 50, 100, 1, "%", 93),
-    "min_zysk_sprzedazy": ("Min. zysk ze sprzedazy (z 1 kWh kupionej)", 0, 2, 0.01, "zl/kWh", 0.20),
+    "min_zysk_sprzedazy": ("Min. zysk ze sprzedazy (z 1 kWh kupionej)", 0, 2, 0.01, "zl/kWh", 0.10),
     "koszt_cyklu_zl": ("Koszt zuzycia baterii", 0, 2, 0.01, "zl/kWh", 0.15),
     "mn_slonecznie_lato": ("Mnoznik PV slonecznie lato", 0, 2, 0.01, "x", 1.0),
     "mn_slonecznie_zima": ("Mnoznik PV slonecznie zima", 0, 2, 0.01, "x", 1.0),

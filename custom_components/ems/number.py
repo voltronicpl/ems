@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from homeassistant.components.number import NumberMode, RestoreNumber
 from homeassistant.const import EntityCategory
+from homeassistant.helpers.restore_state import RestoredExtraData
 
 from .const import DEFAULT_POLL, DOMAIN, MANUAL, PARAMS, POLL_NUMBER
 from .diag import get_logger
@@ -10,6 +11,9 @@ from .entity import EmsEntity
 from .planner import AUTO_THR
 
 LOG = get_logger("parametry")
+# v0.6.81: jednorazowa zmiana starej wartosci domyslnej; znacznik zapisany razem z wartoscia encji, wiec nie powtorzy sie
+MIGR = {"min_zysk_sprzedazy": (0.20, 0.10)}
+MIGR_FLAG = "ems_v0681"
 
 
 async def async_setup_entry(hass, entry, async_add_entities) -> None:
@@ -36,9 +40,25 @@ class EmsParam(EmsEntity, RestoreNumber):
         await super().async_added_to_hass()
         last = await self.async_get_last_number_data()
         if last and last.native_value is not None and self.key not in AUTO_THR:
-            self.engine.p[self.key] = last.native_value
+            self.engine.p[self.key] = await self._migrate(last.native_value)
         if self.key in AUTO_THR:
             self.engine.auto_thr()
+
+    async def _migrate(self, value: float) -> float:
+        """Stara wartosc domyslna -> nowa, tylko raz; wartosc ustawiona przez uzytkownika zostaje."""
+        if self.key not in MIGR:
+            return value
+        extra = await self.async_get_last_extra_data()
+        old, new = MIGR[self.key]
+        if (extra and extra.as_dict().get(MIGR_FLAG)) or abs(value - old) > 1e-6:
+            return value
+        LOG.info("Parametr %s: stara wartosc domyslna %.2f -> %.2f (jednorazowo)", self.key, old, new)
+        return new
+
+    @property
+    def extra_restore_state_data(self):
+        data = super().extra_restore_state_data
+        return RestoredExtraData({**data.as_dict(), MIGR_FLAG: True}) if self.key in MIGR else data
 
     @property
     def native_value(self) -> float:

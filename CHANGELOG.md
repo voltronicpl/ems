@@ -1,5 +1,10 @@
 # Zmiany EMS
 
+## 0.6.81
+- **Niższy próg sprzedaży**: tania 1,00 → 0,89 zł, droga 1,70 → 1,59 zł (przy domyślnych sprawnościach, zużyciu baterii i mnożniku depozytu). „Min. zysk ze sprzedaży” zmienia się jednorazowo z 0,20 na 0,10 zł/kWh – tylko jeśli była tam stara wartość domyślna 0,20; własna wartość zostaje.
+- **Ustawienia → Planowanie energii – dokupienie pod sprzedaż**: nowe pole „Min. zysk ze sprzedaży”, obok sprawności i kosztu zużycia baterii. Dotąd było tylko jako encja w HA.
+- **Podpowiedź przy progu „tania”**: granica straty poprawiona z ~0,9 na ~0,79 zł.
+
 ## 0.6.80
 - **PGE – poprawka zawyżonego rachunku**: gdy licznik falownika na chwilę pokazał 0 (albo jednorazowo skoczył w górę), EMS doliczał cały jego stan jako nowy pobór i oddanie. Teraz chwilowe zera i skoki ponad to, co może dać przyłącze (30 kW), są ignorowane. Po wymianie lub resecie licznika EMS po 15 minutach stabilnych odczytów liczy dalej od nowego stanu.
 - **PGE – jednorazowe przeliczenie grudnia 2026** (ok. minuty po starcie HA): pobór w strefach G12, koszty, eksport po cenach RCE i depozyt liczone od nowa ze stanów licznika na koniec każdej godziny. Tylko jeśli EMS znajdzie fałszywy skok. Przed zmianą zapisuje kopię danych. Listopad i baza HA bez zmian; przebieg jest w Diagnostyce.

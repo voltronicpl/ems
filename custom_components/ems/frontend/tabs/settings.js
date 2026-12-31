@@ -75,7 +75,7 @@ const PAIRS = [["Próg sprzedaży – tania (auto)", "prog_tania", "zł"], ["Pr�
 // Rubryka „Planowanie energii – dokupienie pod sprzedaż”: [nazwa, klucz, jednostka, przelacznik?]
 const ARB = [["Limit sprzedaży (z PV)", "limit_sprzedazy", "× PV"], ["Dzień bez PV – sprzedaż od", "los_min_wh", "Wh"], ["Dzień bez PV – sprzedaż do", "los_max_wh", "Wh"],
   ["Dokupienie pod sprzedaż", "arbitraz", "", 1], ["Sprzedaż w taniej strefie (noc)", "arbitraz_noc", "", 1], ["Min. zysk z dokupienia", "arbitraz_zysk", "zł/kWh"]];
-const ARB1 = [["Sprawność ładowania", "number.ems_sprawnosc_ladowania", "%", "sprawnosc_ladowania"], ["Sprawność rozładowania", "number.ems_sprawnosc_rozladowania", "%", "sprawnosc_rozladowania"], ["Koszt zużycia baterii", "number.ems_koszt_cyklu_zl", "zł/kWh", "koszt_cyklu_zl"]];
+const ARB1 = [["Sprawność ładowania", "number.ems_sprawnosc_ladowania", "%", "sprawnosc_ladowania"], ["Sprawność rozładowania", "number.ems_sprawnosc_rozladowania", "%", "sprawnosc_rozladowania"], ["Koszt zużycia baterii", "number.ems_koszt_cyklu_zl", "zł/kWh", "koszt_cyklu_zl"], ["Min. zysk ze sprzedaży", "number.ems_min_zysk_sprzedazy", "zł/kWh", "min_zysk_sprzedazy"]];
 const EMS = [
   ["⏱ Odpytywanie i przeliczanie", [["Odczyt falownika co", "number.ems_interwal", "s", "interwal"], ["Przeliczanie planu co", "number.ems_plan_co_min", "min", "plan_co_min"], ["Zapis do falownika co", "number.ems_zapis_co_s", "s", "zapis_co_s"]]],
   ["🔋 Bateria i burza", [["Pojemność baterii", "number.ems_pojemnosc_wh", "Wh", "pojemnosc_wh"], ["Burza – zapas od (h przed)", "number.ems_burza_wyprzedzenie_h", "h", "burza_wyprzedzenie_h"]]],
