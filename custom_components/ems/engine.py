@@ -62,8 +62,10 @@ class Engine:
         self.out = Outages(hass, entry_id)                 # planowane wylaczenia i awarie PGE (v0.6.69)
         self._out_n: datetime | None = None
         self._pump: dict = {}
-        self._rec: dict = {}                               # cena rekordowa: {"okno": start okna ISO, "kwh": sprzedane}
+        self._rec: dict = {}                               # sprzedane: {"dzien", "dzis": kWh dzis, "okno": start okna rekordowego, "kwh": kWh w nim}
         self._rec_t: datetime | None = None
+        self._rec_ok = False
+        self._run: tuple | None = None                     # biezaca sprzedaz: (poczatek, ostatni odczyt)
         self._rec_save = datetime(2000, 1, 1, tzinfo=timezone.utc)
         self._rstore = Store(hass, 1, f"ems_rekord_{entry_id}")
         self._pres: dict = {}
@@ -103,36 +105,71 @@ class Engine:
         sell_w = min(n("limit_twardy_max_moc_sprzedazy", 3000), self.dis_w)
         return a_ch * v, sell_w
 
-    # --- cena rekordowa: licznik sprzedazy w biezacym drogim oknie ----------------------------------
+    # --- liczniki sprzedazy: dzis i w biezacym oknie rekordowym ----------------------------------
     def rec_sold(self, now: datetime) -> float:
         """kWh sprzedane z baterii w kwadransach rekordowych biezacego drogiego okna (6–13 / 15–22)."""
         if tariff.is_cheap(now):
             return 0.0
         return self._rec["kwh"] if self._rec.get("okno") == hold_from(now).astimezone(timezone.utc).isoformat() else 0.0
 
+    def day_sold(self, now: datetime) -> float:
+        """kWh sprzedane dzis z baterii przez algorytm (bez recznych)."""
+        return self._rec.get("dzis", 0.0) if self._rec.get("dzien") == now.astimezone(WAW).date().isoformat() else 0.0
+
+    def sell_run(self, now: datetime) -> int:
+        """Ile kwadransow trwa juz biezaca sprzedaz (0 = nie sprzedaje)."""
+        if not self._run or now - self._run[1] > timedelta(minutes=3):
+            return 0
+        return int((now - self._run[0]).total_seconds() // 900)
+
+    def pv_done(self, now: datetime) -> float:
+        """Produkcja PV dzis [kWh]; do 4:00 zero (licznik dzienny falownika moze jeszcze pokazywac wczoraj)."""
+        if now.astimezone(WAW).hour < 4:
+            return 0.0
+        return min(max(self.r("energia_pv_produkcja_dzisiaj", 0.0) or 0.0, 0.0), self.p["pv_moc_w"] / 1000 * 10)
+
+    async def _rec_load(self) -> None:
+        if not self._rec_ok:
+            self._rec = {**(await self._rstore.async_load() or {}), **self._rec}
+            self._rec_ok = True
+
     def _rec_tick(self, now: datetime) -> None:
-        """Co 10 s: liczy sprzedaz rekordowa z mocy; po dojsciu do limitu od razu konczy sprzedaz w tym oknie."""
+        """Co 10 s: liczy sprzedaz z mocy (doba + okno rekordowe); po dojsciu do limitu od razu konczy sprzedaz."""
         last, self._rec_t = self._rec_t, now
         cur = self.current()
-        if not self.enabled or self.manual or not cur or cur["action"] != "sell" or not cur.get("sell_w"):
+        if not self.enabled or self.manual or not cur or cur["action"] != "sell":
             return
+        t0 = datetime.fromisoformat(cur["start"])
+        self._run = (self._run[0] if self._run and now - self._run[1] <= timedelta(minutes=3) else t0, now)
         dt = (now - last).total_seconds() if last else 0.0
-        bat, grid = self.r("bateria_moc", 0.0) or 0.0, self.r("siec_moc_suma", 0.0) or 0.0
-        okno = hold_from(now).astimezone(timezone.utc).isoformat()
-        if self._rec.get("okno") != okno:
-            self._rec = {"okno": okno, "kwh": 0.0}
-        if 0 < dt <= 120:
-            self._rec["kwh"] += max(0.0, min(bat, -grid)) / 1000 * dt / 3600
-            if last and (now - self._rec_save).total_seconds() >= 60:
-                self._rec_save = now
-                self.hass.async_create_task(self._rstore.async_save(dict(self._rec)))
-        if self._rec["kwh"] < self.p["rekord_kwh"] - 0.02:
+        kwh = max(0.0, min(self.r("bateria_moc", 0.0) or 0.0, -(self.r("siec_moc_suma", 0.0) or 0.0))) / 1000 * dt / 3600 if 0 < dt <= 120 else 0.0
+        day = now.astimezone(WAW).date().isoformat()
+        if self._rec.get("dzien") != day:
+            self._rec.update(dzien=day, dzis=0.0)
+        self._rec["dzis"] += kwh
+        okno = lambda t: hold_from(t).astimezone(timezone.utc).isoformat()   # noqa: E731
+        if cur.get("rec"):
+            if self._rec.get("okno") != okno(now):
+                self._rec.update(okno=okno(now), kwh=0.0)
+            self._rec["kwh"] += kwh
+        if (now - self._rec_save).total_seconds() >= 60:
+            self._rec_save = now
+            self.hass.async_create_task(self._rstore.async_save(dict(self._rec)))
+        if cur.get("rec"):
+            done = self._rec["kwh"] >= self.p["rekord_kwh"] - 0.02
+            same = lambda s, t: s.get("rec") and okno(t) == okno(now)   # noqa: E731
+            why = "limit sprzedazy przy cenie rekordowej wykorzystany"
+        else:
+            done = self._rec["dzis"] >= self.summary.get("limit_dzis_kwh", float("inf")) - 0.02
+            same = lambda s, t: not s.get("rec") and t.astimezone(WAW).date().isoformat() == day   # noqa: E731
+            why = "dzienny limit sprzedazy wykorzystany"
+        if not done:
             return
-        LOG.info("Cena rekordowa: sprzedane %.2f kWh – koniec sprzedazy w tym oknie", self._rec["kwh"])
+        LOG.info("%s (okno rekordowe %.2f kWh, dzis %.2f kWh) – koniec sprzedazy", why, self._rec.get("kwh", 0.0), self._rec["dzis"])
         for s in self.plan:
-            t = datetime.fromisoformat(s["start"])
-            if s.get("sell_w") and not tariff.is_cheap(t) and hold_from(t).astimezone(timezone.utc).isoformat() == okno:
-                s.update(action="self", grid_kwh=0.0, sell_w=None, why="limit sprzedazy przy cenie rekordowej wykorzystany")
+            if s["action"] == "sell" and same(s, datetime.fromisoformat(s["start"])):
+                # tania strefa: bateria trzyma (dom z sieci), droga: dom z baterii
+                s.update(action="hold" if s.get("cheap") else "self", grid_kwh=0.0, sell_w=None, rec=False, why=why)
         self._last_exec = None                                  # zapis do falownika w tym samym cyklu
 
     # --- historia recznych ----------------------------------------------------------------------
@@ -155,7 +192,7 @@ class Engine:
         self.fc_log = (await self._fstore.async_load() or {}).get("sloty", {})
         self.fc_arch = (await self._astore.async_load() or {}).get("godziny", {})
         self._arch_update()
-        self._rec = await self._rstore.async_load() or {}
+        await self._rec_load()
         await self.src.load()
         await self.learn.load()
         await self.bat.load()
@@ -487,10 +524,13 @@ class Engine:
             LOG.info("SOC %.0f%%, max ladowanie %.0f W, max sprzedaz %.0f W, ceny do %s",
                      soc, ch_w, sell_w, last.astimezone(WAW).strftime("%d.%m %H:%M"))
             bc = self.bat.avg()
+            await self._rec_load()
+            t = datetime.now(timezone.utc)
             res, summ = plan(slots, pr_all, pvk, ldk, self._weather, soc, {**self.p, "koszt_baterii_zl": bc},
                              self.p["pojemnosc_wh"] / 1000, ch_w, sell_w, self.out.windows(now),
-                             max_dis_w=self.dis_w, rec_sold=self.rec_sold(datetime.now(timezone.utc)),
-                             frac0=1 - (datetime.now(timezone.utc) - start).total_seconds() / 900)
+                             max_dis_w=self.dis_w, rec_sold=self.rec_sold(t), day_sold=self.day_sold(t),
+                             pv_done=self.pv_done(t), sell_run=self.sell_run(t),
+                             frac0=1 - (t - start).total_seconds() / 900)
             self.plan = as_dicts(res)
             if self._prices_est:                                   # plan wstepny: sloty na szacowanej RCE
                 for d in self.plan:

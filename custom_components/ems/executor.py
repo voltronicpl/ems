@@ -355,7 +355,7 @@ class Executor:
             if self._pmax_saved is None:
                 cur = self.val(pmax)
                 self._pmax_saved = float(cur) if cur is not None else None
-            w = min(max_sell_w, current.get("sell_w") or max_sell_w)      # cena rekordowa: moc z planu, NIGDY ponad limit twardy
+            w = min(max_sell_w, current.get("sell_w") or max_sell_w)      # moc z planu, NIGDY ponad limit twardy
             await self.set(pmax, int(w // 100 * 100), "sprzedaz: Pmax eksportu = moc sprzedazy")
         elif self._pmax_saved is not None:
             await self.set(pmax, self._pmax_saved, "koniec sprzedazy: przywracam Twoja wartosc")

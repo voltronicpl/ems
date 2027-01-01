@@ -1,4 +1,4 @@
-"""Test ceny rekordowej (v0.6.82): limit kWh na drogie okno, najdrozsze kwadranse, max moc, zapas SOC, licznik w silniku.
+"""Test limitow sprzedazy: doba (v0.6.83) i cena rekordowa (v0.6.82): limit kWh na drogie okno, najdrozsze kwadranse, max moc, zapas SOC, licznik w silniku.
 Uruchom: python3 tests/test_rekord.py (bez Home Assistant – moduly HA podstawione)."""
 import asyncio
 import logging
@@ -85,7 +85,7 @@ for sell, dis, load in ((10000, 12000, 0.25), (5000, 12000, 0.25), (10000, 6000,
 # ponizej rekordu i przy 0 kWh: plan identyczny jak przed zmiana (limit dobowy, bloki)
 a, b = day({17: 1.9}), day({17: 1.9}, p={**P, "rekord_kwh": 0})
 assert [(s.action, s.grid_kwh, s.soc) for s in a] == [(s.action, s.grid_kwh, s.soc) for s in b] and sold(a) > 0
-assert all(s.sell_w is None for s in day({17: 4.0}, p={**P, "rekord_kwh": 0}))
+assert not any(s.rec for s in day({17: 4.0}, p={**P, "rekord_kwh": 0}))
 
 # w srodku okna: 7 kWh juz poszlo -> zostaje 3; po limicie nic (takze zwykla sprzedaz)
 t16 = datetime(2027, 1, 12, 16, 0, tzinfo=W)
@@ -104,8 +104,8 @@ class Hass:
     def async_create_task(self, c): return asyncio.new_event_loop().run_until_complete(c) if asyncio.iscoroutine(c) else None
 
 
-def real(hours, hard, soc, until, replan_min):
-    clock = [datetime(2027, 1, 12, 15, 52, tzinfo=W).astimezone(timezone.utc)]
+def real(hours, hard, soc, until, replan_min, start=(15, 52), pv=0.0, restart=None):
+    clock = [datetime(2027, 1, 12, *start, tzinfo=W).astimezone(timezone.utc)]
 
     class D(datetime):
         @classmethod
@@ -114,26 +114,38 @@ def real(hours, hard, soc, until, replan_min):
     e.p.update(P); e.enabled = True   # noqa: E702
     ST.clear()
     ST.update({"number.x_limit_twardy_max_moc_sprzedazy": hard, "number.x_limit_twardy_max_prad_rozladowania_baterii": 250, "sensor.x_bateria_napiecie": 52})
-    e_kwh, total, pk = soc / 100 * CAP, 0.0, 0.0
+    ST["sensor.x_energia_pv_produkcja_dzisiaj"] = pv
+    e_kwh, total, pk, log = soc / 100 * CAP, 0.0, 0.0, []
     with mock.patch.object(engine, "datetime", D):
         i = 0
         while clock[0].astimezone(W).hour < until:
             ST["sensor.x_bateria_soc"] = e_kwh / CAP * 100
+            if restart and clock[0].astimezone(W).hour == restart:       # restart HA: nowy silnik, stan z pliku
+                restart, store, p0 = None, e._rstore, e.p
+                e = engine.Engine(Hass(), "x", "1"); e._rstore, e.p, e.enabled, i = store, p0, True, 0   # noqa: E702
+                asyncio.new_event_loop().run_until_complete(e._rec_load())
             e._rec_tick(clock[0])
             if i % (replan_min * 6) == 0:
                 st = clock[0].replace(minute=clock[0].minute // 15 * 15, second=0, microsecond=0)
-                sl = [st + timedelta(minutes=15 * k) for k in range(32)]
+                sl = [st + timedelta(minutes=15 * k) for k in range(48)]
                 _, sw = e.limits()
-                out, _ = planner.plan(sl, {s: hours.get(s.astimezone(W).hour, 0.5) for s in sl}, {}, {s: 0.25 for s in sl}, {}, e_kwh / CAP * 100, e.p, CAP, 10000, sw,
-                                      max_dis_w=e.dis_w, rec_sold=e.rec_sold(clock[0]), frac0=1 - (clock[0] - st).total_seconds() / 900)
+                t = clock[0]
+                out, e.summary = planner.plan(sl, {s: hours.get(s.astimezone(W).hour, 0.5) for s in sl}, {}, {s: 0.25 for s in sl}, {}, e_kwh / CAP * 100, e.p, CAP, 10000, sw,
+                                      max_dis_w=e.dis_w, rec_sold=e.rec_sold(t), day_sold=e.day_sold(t), pv_done=e.pv_done(t), sell_run=e.sell_run(t), frac0=1 - (clock[0] - st).total_seconds() / 900)
                 e.plan = planner.as_dicts(out)
             cur = e.current()
             w = min(hard, cur.get("sell_w") or hard) // 100 * 100 if cur["action"] == "sell" and e_kwh / CAP > 0.25 else 0   # falownik: pelna zadana moc
             pk = max(pk, w)
+            if w:
+                log.append((clock[0].astimezone(W).strftime("%H:%M"), w))
             ST["sensor.x_siec_moc_suma"], ST["sensor.x_bateria_moc"] = -w, w + 1000
             total += w / 1000 / 360
-            e_kwh -= (w + 1000) / 1000 / 360 / 0.93
+            if cur["action"] in ("charge", "hold"):                       # tania strefa: dom z sieci, ladowanie moca z planu
+                e_kwh += cur["grid_kwh"] * 4 / 360 * 0.93 if cur["action"] == "charge" else 0
+            else:
+                e_kwh -= (w + 1000) / 1000 / 360 / 0.93
             clock[0] += timedelta(seconds=10); i += 1   # noqa: E702
+    e.log = log
     return total, pk, e
 
 
@@ -145,6 +157,21 @@ print("petla 5 kW: %.2f kWh, szczyt %d W" % (t, pk))
 assert near(t, 10, 0.12) and pk <= 5000, (t, pk)
 assert e._rstore.saved and e._rstore.saved["kwh"] > 9
 assert e.rec_sold(datetime(2027, 1, 12, 21, 0, tzinfo=W)) > 9 and e.rec_sold(datetime(2027, 1, 13, 7, 0, tzinfo=W)) == 0 and e.rec_sold(datetime(2027, 1, 12, 23, 0, tzinfo=W)) == 0
+
+
+# --- limit dobowy: nie odnawia sie przy przeliczeniu planu (v0.6.83) -----------------------------------
+LIM = planner.daily_cap(datetime(2027, 1, 12).date(), 0, P)
+ALL = {h: 1.8 for h in [*range(6, 13), *range(15, 22)]}
+for name, kw, want in (("co 15 min", dict(replan_min=15), LIM), ("co 7 min", dict(replan_min=7), LIM), ("co 1 min", dict(replan_min=1), LIM),
+                       ("5 kW", dict(replan_min=15, hard=5000), LIM), ("rano + wieczor", dict(replan_min=15, start=(5, 50)), LIM),
+                       ("restart HA 16:00", dict(replan_min=15, restart=16), LIM), ("PV 4 kWh", dict(replan_min=15, pv=4.0), 6.0)):
+    t, pk, e = real(ALL, **{"hard": 10000, "soc": 98, "until": 22, **kw})
+    print("limit dobowy %s: %.2f z %.2f kWh, %s–%s, szczyt %d W" % (name, t, want, e.log[0][0], e.log[-1][0], pk))
+    assert near(t, want, 0.15), (name, t, want)
+# zwykla sprzedaz rano nie zabiera limitu rekordowi po poludniu; po rekordzie zwykly limit jest wyczerpany
+t, pk, e = real({**{h: 1.8 for h in range(6, 13)}, 16: 4.0, 17: 4.0, 19: 1.8, 20: 1.8}, 10000, 98, 22, 15, start=(5, 50))
+print("rano zwykla + rekord: %.2f kWh" % t)
+assert near(t, LIM + 10, 0.2), t
 
 
 # wykonanie: Pmax eksportu z planu, nigdy ponad limit twardy; limitow twardych nie rusza

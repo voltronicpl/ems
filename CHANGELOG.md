@@ -1,5 +1,11 @@
 # Zmiany EMS
 
+## 0.6.83
+- **Poprawka: dzienny limit sprzedaży** odnawiał się przy każdym przeliczeniu planu, więc przy RCE od 1,59 zł EMS mógł sprzedać kilka razy za dużo i opróżnić baterię. Teraz liczy, ile już sprzedał danego dnia (także po restarcie HA), odejmuje to od limitu i po jego wykorzystaniu kończy sprzedaż.
+- **Limit liczony z PV całego dnia**: to, co już wyprodukowane, plus prognoza na resztę (dotąd tylko reszta dnia, więc wieczorem limit się zmieniał).
+- **Moc sprzedaży jak w planie** (Pmax eksportu), a nie zawsze maksymalna. Limitów twardych EMS nie rusza.
+- Progi, cena rekordowa i 10 kWh na okno bez zmian. Sprzedaż ręczna nie wlicza się do limitu.
+
 ## 0.6.82
 - **Cena rekordowa**: gdy RCE w drogim oknie dojdzie do 2,00 zł, EMS sprzedaje do 10 kWh na to okno (zimą 6–13 i 15–22, każde osobno) zamiast limitu dobowego 1,5 × PV. Dwa rekordy w ciągu dnia = dwie sprzedaże, z doładowaniem w taniej strefie pomiędzy.
 - **Najdroższe kwadranse najpierw**; tańsza, wcześniejsza sprzedaż nie zabiera energii droższej.
