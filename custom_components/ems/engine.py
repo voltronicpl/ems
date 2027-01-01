@@ -24,7 +24,7 @@ from .manual import ManualJob
 from .sources import Sources
 from .batcost import BatCost
 from .outages import Outages
-from .planner import as_dicts, plan
+from .planner import as_dicts, hold_from, plan
 
 LOG = get_logger("silnik")
 WAW = ZoneInfo("Europe/Warsaw")
@@ -62,6 +62,10 @@ class Engine:
         self.out = Outages(hass, entry_id)                 # planowane wylaczenia i awarie PGE (v0.6.69)
         self._out_n: datetime | None = None
         self._pump: dict = {}
+        self._rec: dict = {}                               # cena rekordowa: {"okno": start okna ISO, "kwh": sprzedane}
+        self._rec_t: datetime | None = None
+        self._rec_save = datetime(2000, 1, 1, tzinfo=timezone.utc)
+        self._rstore = Store(hass, 1, f"ems_rekord_{entry_id}")
         self._pres: dict = {}
         self._base_hist: dict = {}
         self.pres_m = None
@@ -95,8 +99,41 @@ class Engine:
         bms = self.r("bms_prad_ladowania")
         if bms:
             a_ch = min(a_ch, bms)
-        sell_w = min(n("limit_twardy_max_moc_sprzedazy", 3000), n("limit_twardy_max_prad_rozladowania_baterii", 50) * v)
+        self.dis_w = n("limit_twardy_max_prad_rozladowania_baterii", 50) * v      # cale rozladowanie: dom + sprzedaz
+        sell_w = min(n("limit_twardy_max_moc_sprzedazy", 3000), self.dis_w)
         return a_ch * v, sell_w
+
+    # --- cena rekordowa: licznik sprzedazy w biezacym drogim oknie ----------------------------------
+    def rec_sold(self, now: datetime) -> float:
+        """kWh sprzedane z baterii w kwadransach rekordowych biezacego drogiego okna (6–13 / 15–22)."""
+        if tariff.is_cheap(now):
+            return 0.0
+        return self._rec["kwh"] if self._rec.get("okno") == hold_from(now).astimezone(timezone.utc).isoformat() else 0.0
+
+    def _rec_tick(self, now: datetime) -> None:
+        """Co 10 s: liczy sprzedaz rekordowa z mocy; po dojsciu do limitu od razu konczy sprzedaz w tym oknie."""
+        last, self._rec_t = self._rec_t, now
+        cur = self.current()
+        if not self.enabled or self.manual or not cur or cur["action"] != "sell" or not cur.get("sell_w"):
+            return
+        dt = (now - last).total_seconds() if last else 0.0
+        bat, grid = self.r("bateria_moc", 0.0) or 0.0, self.r("siec_moc_suma", 0.0) or 0.0
+        okno = hold_from(now).astimezone(timezone.utc).isoformat()
+        if self._rec.get("okno") != okno:
+            self._rec = {"okno": okno, "kwh": 0.0}
+        if 0 < dt <= 120:
+            self._rec["kwh"] += max(0.0, min(bat, -grid)) / 1000 * dt / 3600
+            if last and (now - self._rec_save).total_seconds() >= 60:
+                self._rec_save = now
+                self.hass.async_create_task(self._rstore.async_save(dict(self._rec)))
+        if self._rec["kwh"] < self.p["rekord_kwh"] - 0.02:
+            return
+        LOG.info("Cena rekordowa: sprzedane %.2f kWh – koniec sprzedazy w tym oknie", self._rec["kwh"])
+        for s in self.plan:
+            t = datetime.fromisoformat(s["start"])
+            if s.get("sell_w") and not tariff.is_cheap(t) and hold_from(t).astimezone(timezone.utc).isoformat() == okno:
+                s.update(action="self", grid_kwh=0.0, sell_w=None, why="limit sprzedazy przy cenie rekordowej wykorzystany")
+        self._last_exec = None                                  # zapis do falownika w tym samym cyklu
 
     # --- historia recznych ----------------------------------------------------------------------
     async def _run_sim(self) -> None:
@@ -118,6 +155,7 @@ class Engine:
         self.fc_log = (await self._fstore.async_load() or {}).get("sloty", {})
         self.fc_arch = (await self._astore.async_load() or {}).get("godziny", {})
         self._arch_update()
+        self._rec = await self._rstore.async_load() or {}
         await self.src.load()
         await self.learn.load()
         await self.bat.load()
@@ -228,6 +266,10 @@ class Engine:
                           self.r("obciazenie_moc_suma", 0.0) or 0.0, self.p.get("sprawnosc_ladowania", 93) / 100)
         except Exception as err:  # noqa: BLE001
             LOG.debug("koszt baterii: %s", err)
+        try:
+            self._rec_tick(now)
+        except Exception as err:  # noqa: BLE001
+            LOG.warning("cena rekordowa: %s", err)
         try:
             self._guard_check()
         except Exception as err:  # noqa: BLE001
@@ -446,7 +488,9 @@ class Engine:
                      soc, ch_w, sell_w, last.astimezone(WAW).strftime("%d.%m %H:%M"))
             bc = self.bat.avg()
             res, summ = plan(slots, pr_all, pvk, ldk, self._weather, soc, {**self.p, "koszt_baterii_zl": bc},
-                             self.p["pojemnosc_wh"] / 1000, ch_w, sell_w, self.out.windows(now))
+                             self.p["pojemnosc_wh"] / 1000, ch_w, sell_w, self.out.windows(now),
+                             max_dis_w=self.dis_w, rec_sold=self.rec_sold(datetime.now(timezone.utc)),
+                             frac0=1 - (datetime.now(timezone.utc) - start).total_seconds() / 900)
             self.plan = as_dicts(res)
             if self._prices_est:                                   # plan wstepny: sloty na szacowanej RCE
                 for d in self.plan:

@@ -1,5 +1,12 @@
 # Zmiany EMS
 
+## 0.6.82
+- **Cena rekordowa**: gdy RCE w drogim oknie dojdzie do 2,00 zł, EMS sprzedaje do 10 kWh na to okno (zimą 6–13 i 15–22, każde osobno) zamiast limitu dobowego 1,5 × PV. Dwa rekordy w ciągu dnia = dwie sprzedaże, z doładowaniem w taniej strefie pomiędzy.
+- **Najdroższe kwadranse najpierw**; tańsza, wcześniejsza sprzedaż nie zabiera energii droższej.
+- **Moc dobierana automatycznie**: do „Max moc sprzedaży” i prądu rozładowania baterii (z zapasem na dom). Limitów twardych EMS nie zmienia, SOC minimalny zostaje.
+- EMS liczy, ile już sprzedał w tym oknie, i po dojściu do limitu kończy sprzedaż (działa też po restarcie HA).
+- **Ustawienia → Planowanie energii**: nowe pola „Cena rekordowa” i „Sprzedaż przy rekordzie” (0 = wyłączone). Zwykłe progi bez zmian.
+
 ## 0.6.81
 - **Niższy próg sprzedaży**: tania 1,00 → 0,89 zł, droga 1,70 → 1,59 zł (przy domyślnych sprawnościach, zużyciu baterii i mnożniku depozytu). „Min. zysk ze sprzedaży” zmienia się jednorazowo z 0,20 na 0,10 zł/kWh – tylko jeśli była tam stara wartość domyślna 0,20; własna wartość zostaje.
 - **Ustawienia → Planowanie energii – dokupienie pod sprzedaż**: nowe pole „Min. zysk ze sprzedaży”, obok sprawności i kosztu zużycia baterii. Dotąd było tylko jako encja w HA.

@@ -16,6 +16,9 @@ Zasady (spec 7 / 7a):
 4b. Cykl w taniej strefie: laduje pelna moca, sprzedaje w najdrozszych godzinach (RCE >= prog_tania) tyle, ile da sie
    doladowac pelna moca do soc_max przed koncem TEJ SAMEJ strefy; sprzedaz i ladowanie w innych godzinach zegarowych
    (bilansowanie godzinowe). Na koniec strefy zawsze soc_max.
+4d. Cena rekordowa (v0.6.82): w drogim oknie z RCE >= `prog_rekord` zamiast limitu dziennego dziala `rekord_kwh` na TO okno (6–13 i 15–22
+   osobno, razem z tym, co juz sprzedane w biezacym oknie). Najdrozsze kwadranse najpierw, kazdy z max moca, na jaka pozwala falownik.
+   Gdy rekordowych kwadransow nie starcza, reszte moga wziac kwadranse >= prog_droga, ale tylko w ramach zwyklego limitu dobowego.
 5. Burza: zapas 50% od N godzin przed burza do konca burzy.
 6. RCE ponizej progu "za bezcen" -> blokada eksportu.
 7. Straty baterii: do baterii trafia energia x sprawnosc_ladowania, z baterii ubywa energia / sprawnosc_rozladowania
@@ -55,6 +58,7 @@ class Slot:
     exp: float = 0.0     # oddanie do sieci w slocie [kWh]
     why: str = ""        # powod decyzji (dla panelu)
     tgt: float | None = None   # cel SOC punktu ladowania (noc: 60 / 80 / 98) – osobne punkty TOU
+    sell_w: float | None = None  # kwadrans rekordowy: moc sprzedazy [W] (<= limit twardy); None = zwykla sprzedaz
     outage: bool = False       # okno planowanej przerwy PGE (magazyn trzymany na przerwa_soc)
 
 
@@ -133,6 +137,35 @@ def _sell_blocks(sell: list, why: list, price: list, a: int, b: int, mn: int) ->
             why[i] = seed + f" (blok sprzedazy {hi - lo} x 15 min)"
 
 
+def _sell_top(ks: list[int], budget: float, sell: list, lim: list, a: int, b: int, e0: float, ld: list, pvk: list,
+              reserve: list, full: float, ec: float, ed: float) -> float:
+    """Rozdziela `budget` [kWh AC] na kwadranse `ks` (od najdrozszego), max lim[k] na kwadrans. Tansza, wczesniejsza sprzedaz
+    nie moze zabrac energii drozszej, juz zaplanowanej, ani zejsc ponizej zapasu. Zmienia `sell`, zwraca sume."""
+    def ok() -> bool:
+        e = e0
+        for k in range(a, b):
+            net = pvk[k] - ld[k]
+            e = min(full, e + net * ec) if net >= 0 else max(e + net / ed, min(e, reserve[k]))
+            if sell[k] > 0:
+                e -= sell[k] / ed
+                if e < reserve[k] - 1e-6:
+                    return False
+        return True
+    tot = 0.0
+    for k in ks:
+        lo, hi = 0.0, min(lim[k], budget - tot)
+        if hi < 0.1:                                    # ponizej 0,1 kWh nie warto przelaczac falownika
+            continue
+        sell[k] = hi
+        if not ok():
+            for _ in range(10):
+                mid = sell[k] = (lo + hi) / 2
+                lo, hi = (mid, hi) if ok() else (lo, mid)
+            sell[k] = lo if lo >= 0.1 else 0.0
+        tot += sell[k]
+    return tot
+
+
 def hold_from(start: datetime) -> datetime:
     """Poczatek trzymania magazynu przed przerwa: koniec ostatniej taniej strefy G12 przed jej startem
     (przerwa zaczyna sie w taniej strefie -> od startu przerwy)."""
@@ -145,7 +178,10 @@ def hold_from(start: datetime) -> datetime:
 
 
 def plan(slots: list[datetime], prices: dict, pv: dict, load: dict, weather: dict, soc_now: float,
-         p: dict, cap_kwh: float, max_charge_w: float, max_sell_w: float, outages=()) -> tuple[list[Slot], dict]:
+         p: dict, cap_kwh: float, max_charge_w: float, max_sell_w: float, outages=(),
+         max_dis_w: float | None = None, rec_sold: float = 0.0, frac0: float = 1.0) -> tuple[list[Slot], dict]:
+    """max_dis_w – limit rozladowania baterii [W] (dom + sprzedaz), rec_sold – kWh sprzedane juz w biezacym oknie rekordowym,
+    frac0 – jaka czesc pierwszego slotu jeszcze zostala (plan liczony w srodku kwadransa)."""
     n = len(slots)
     if n == 0:
         return [], {"blad": "brak slotow"}
@@ -222,12 +258,19 @@ def plan(slots: list[datetime], prices: dict, pv: dict, load: dict, weather: dic
 
     sell = [0.0] * n
     why_sell = [""] * n
+    # kwadrans rekordowy: ile da sie sprzedac bez przekroczenia max mocy sprzedazy i pradu rozladowania (dom tez bierze z baterii)
+    frac = [min(max(frac0, 0.02), 1.0) if k == 0 else 1.0 for k in range(n)]
+    dis_slot = (max_dis_w if max_dis_w is not None else max_sell_w) / 1000 * SLOT_H
+    rec_lim = [max(0.0, min(sell_slot, dis_slot - (max(ld[k] - pvk[k], 0) if max_dis_w is not None else 0))) * frac[k] for k in range(n)]
+    rec_w: dict[int, float] = {}                     # kwadrans rekordowy -> moc sprzedazy [W]
+    e_est = kwh(soc_now)                             # szacowana energia w baterii na poczatku kolejnego bloku [kWh]
     left_w: list = []
     use_w: dict = {}                                 # okno drogie -> zuzycie z baterii [kWh]                                # okna drogie: (bi, a, b, zostalo energii ponad potrzeby domu, prog)
     target = {}                                      # indeks bloku taniego -> docelowy SOC [%]
     soc_start = soc_now
     for bi, (a, b, is_ch) in enumerate(blocks):
         if is_ch:
+            e_est = min(kwh(soc_max), e_est + sum(ch_k(k) for k in range(a, b)))
             continue
         # okno drogie W = [a, b); poprzedni blok tani (jesli jest) laduje pod to okno
         need = sum(max(ld[k] - pvk[k], 0) for k in range(a, b))
@@ -258,6 +301,25 @@ def plan(slots: list[datetime], prices: dict, pv: dict, load: dict, weather: dic
         planned, planned_pv = 0.0, 0.0
         spare_pv = min(pv_in * ec * ed, spare)       # nadwyzka PV (bez energii z taniej strefy)
         first_pv = next((k for k in range(a, b) if pvk[k] > ld[k]), b)   # PV sprzedajemy dopiero po jej pojawieniu sie
+        # --- cena rekordowa: wlasny limit kWh na to okno, najdrozsze kwadranse z max dozwolona moca -----------------
+        rec_thr = max(p.get("prog_rekord", 2.0), thr_d)
+        sold = rec_sold if bi == 0 else 0.0
+        is_rec = p.get("rekord_kwh", 0) > 0 and (sold > 0 or any(price[k] >= rec_thr for k in cand))
+        if is_rec:
+            top = lambda ks, budget: _sell_top(ks, budget, sell, rec_lim, a, b, e_est, ld, pvk, [kwh(r) for r in reserve], kwh(soc_max), ec, ed)   # noqa: E731
+            planned = top([k for k in cand if price[k] >= rec_thr], p["rekord_kwh"] - sold)
+            d = slots[a].astimezone(WAW).date()                        # okno 6–13 / 15–22 zawsze w jednej dobie
+            cap_left[d] = max(0.0, cap_left[d] - planned - sold)
+            extra = top([k for k in cand if thr_d <= price[k] < rec_thr], min(cap_left[d], p["rekord_kwh"] - sold - planned))
+            planned += extra
+            cap_left[d] -= extra
+            for k in range(a, b):
+                if sell[k] > 0:
+                    full_k = sell[k] >= rec_lim[k] - 1e-6
+                    rec_w[k] = max_sell_w if full_k else max(300.0, sell[k] / (SLOT_H * frac[k]) * 1000)
+                    why_sell[k] = (f"RCE {price[k]:.2f} >= cena rekordowa {rec_thr:.2f}: limit {p['rekord_kwh']:.0f} kWh na okno" if price[k] >= rec_thr
+                                   else f"RCE {price[k]:.2f} >= prog droga {thr_d:.2f}")
+            cand = []                                                  # zwykla sprzedaz juz uwzgledniona wyzej
         for k in cand:
             d = slots[k].astimezone(WAW).date()
             if cap_left.get(d, 0) <= 0:
@@ -276,12 +338,17 @@ def plan(slots: list[datetime], prices: dict, pv: dict, load: dict, weather: dic
             planned += amt
             cap_left[d] -= amt
         left_w.append((bi, a, b, spare - planned, p[f"prog_tania_{z}"], thr_d))
-        _sell_blocks(sell, why_sell, price, a, b, int(p.get("tou_min_blok_min", 60) // 15))
+        if not is_rec:
+            _sell_blocks(sell, why_sell, price, a, b, int(p.get("tou_min_blok_min", 60) // 15))
         # docelowy SOC na koniec poprzedniej taniej strefy
         if bi > 0 and blocks[bi - 1][2]:
             target[bi - 1] = soc_max                                   # priorytet: dom z baterii -> koniec taniej strefy zawsze soc_max
         use_w[bi] = (need + planned) / ed - pv_in * ec                 # ile ubedzie z baterii w tym oknie [kWh]
         soc_start = res_w
+        for k in range(a, b):                                          # bateria na koniec okna -> start nastepnego bloku
+            net = pvk[k] - ld[k]
+            e_est = min(kwh(soc_max), e_est + net * ec) if net >= 0 else max(e_est + net / ed, min(e_est, kwh(reserve[k])))
+            e_est = max(e_est - sell[k] / ed, min(e_est, kwh(reserve[k])))
 
     # --- cykl w taniej strefie: laduj pelna moca -> sprzedaj w najdrozszych godzinach -> doladuj do soc_max -------
     # (bilansowanie godzinowe: sprzedaz i ladowanie w INNYCH godzinach; na koniec strefy ZAWSZE soc_max)
@@ -495,7 +562,7 @@ def plan(slots: list[datetime], prices: dict, pv: dict, load: dict, weather: dic
             out.append(Slot(slots[k].isoformat(), act, round(grid, 3), price[k], round(soc, 1),
                             round(pvk[k], 3), round(ld[k], 3), cheap[k], storm_res[k], reserve[k],
                             round(imp, 3), round(exp, 3), why,
-                            round(ntgt) if act == "charge" and is_ch and not sh and night(a) and ntgt else None, hold_out[k]))
+                            round(ntgt) if act == "charge" and is_ch and not sh and night(a) and ntgt else None, rec_w.get(k) if act == "sell" else None, hold_out[k]))
 
     summ = {
         "ladowanie_kwh": round(sum(s.grid_kwh for s in out if s.action == "charge"), 2),

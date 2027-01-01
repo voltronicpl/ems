@@ -125,7 +125,7 @@ async def run(hass, engine, d0: date, d1: date, detail: bool) -> dict:
         miss = sum(1 for x in hours if x not in h["load"])
         if miss:
             LOG.debug("  %s: brak %d godzin danych zuzycia (traktuje jako 0)", d, miss)
-        res, _ = plan(slots, rce, pv, ld, {}, soc0, p, p["pojemnosc_wh"] / 1000, ch_w, sell_w)
+        res, _ = plan(slots, rce, pv, ld, {}, soc0, p, p["pojemnosc_wh"] / 1000, ch_w, sell_w, max_dis_w=engine.dis_w)
         new = _money({datetime.fromisoformat(s.start): s.imp for s in res},
                      {datetime.fromisoformat(s.start): (s.exp, s.price or 0) for s in res}, p, soc0, res[-1].soc if res else soc0)
         avg = lambda x: sum(rce.get(x + timedelta(minutes=15 * i), 0) for i in range(4)) / 4  # noqa: E731
